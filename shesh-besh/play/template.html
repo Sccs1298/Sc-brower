@@ -428,9 +428,20 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .T-ring .trk { fill: none; stroke: rgba(0,0,0,.45); stroke-width: 7; } .T-ring .arc { fill: none; stroke: #4fe09a; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .2s linear, stroke .3s; filter: drop-shadow(0 0 4px currentColor); }
 .T-av.ticking > svg.T-ring { display: block; }
 .T-sec { position: absolute; bottom: -12px; left: 50%; translate: -50% 0; display: none; min-width: 30px; text-align: center; padding: 0 7px; border-radius: 99px; background: #0b1226; border: 2px solid #4fe09a; color: #4fe09a; font-weight: 900; font-size: .8rem; line-height: 1.35; z-index: 3; }
-.T-av.ticking .T-sec { display: block; } .T-av.warn .T-sec { color: #ffd23f; border-color: #ffd23f; } .T-av.crit .T-sec { color: #fff; background: #d0202c; border-color: #ff8a8a; animation: secPulse .5s ease-in-out infinite alternate; }
+.T-av.ticking .T-sec { display: none; } .T-av.warn .T-sec { color: #ffd23f; border-color: #ffd23f; } .T-av.crit .T-sec { color: #fff; background: #d0202c; border-color: #ff8a8a; animation: secPulse .5s ease-in-out infinite alternate; }
 .T-av.crit { animation: none; box-shadow: 0 0 0 4px rgba(255,60,60,.5), 0 0 24px #ff3b3b; }
 @keyframes secPulse { to { scale: 1.18; } }
+.T-clockw { position: relative; width: 56px; height: 56px; display: grid; place-items: center; opacity: 0; transform: scale(.85); transition: opacity .25s, transform .25s; pointer-events: none; flex: none; }
+.T-clockw.on { opacity: 1; transform: none; }
+.T-clockw svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.T-clockw .trk { fill: rgba(8,12,30,.78); stroke: rgba(255,255,255,.1); stroke-width: 7; } .T-clockw .arc { fill: none; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .2s linear, stroke .3s; }
+.T-clockw b { position: relative; font-size: 1.35rem; font-weight: 900; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; margin-top: -6px; }
+.T-clockw small { position: absolute; bottom: 7px; font-size: .55rem; font-weight: 700; color: #b9c6ee; white-space: nowrap; }
+.T-clockw.op { width: 48px; height: 48px; opacity: .8; } .T-clockw.op b { font-size: 1.15rem; } .T-clockw.op small { bottom: 6px; }
+.T-clockw.warn b { color: #ffd23f; } .T-clockw.crit b { color: #ff6b6b; } .T-clockw.crit { animation: clkPulse .5s ease-in-out infinite alternate; }
+@keyframes clkPulse { to { transform: scale(1.08); } }
+body.on-table .T-left { justify-content: center; }
+@media (orientation: portrait) { body.on-table .T-tut { grid-auto-flow: row; width: 86%; justify-items: center; text-align: center; top: 6px; } }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
@@ -1768,6 +1779,11 @@ function clockState() {
   if (key !== CLOCK.key) { CLOCK.key = key; CLOCK.deadline = now + TURN_MS; CLOCK.lastSec = null; }
   return { seat, left: CLOCK.deadline - now, limit: TURN_MS };
 }
+function clockWidget() {
+  const s = S('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+  s.append(S('circle', { cx: 50, cy: 50, r: 46, class: 'trk' }), S('circle', { cx: 50, cy: 50, r: 46, class: 'arc', 'stroke-dasharray': RING_C, 'stroke-dashoffset': 0 }));
+  return h('div', { class: 'T-clockw', role: 'timer', 'aria-label': 'זמן לתור' }, s, h('b', { class: 'num' }), h('small', {}));
+}
 function clockTick() {
   const c = clockState();
   document.querySelectorAll('.T-av[data-seat]').forEach((av) => {
@@ -1777,6 +1793,17 @@ function clockTick() {
     const arc = av.querySelector('.arc'); if (arc) { arc.setAttribute('stroke-dashoffset', RING_C * (1 - p)); arc.style.stroke = sec <= 5 ? '#ff4d4d' : sec <= 10 ? '#ffd23f' : '#4fe09a'; }
     const lab = av.querySelector('.T-sec'); if (lab && lab.textContent !== String(sec)) lab.textContent = sec;
   });
+  const w = $('.T-clockw');
+  if (w) {
+    w.classList.toggle('on', !!c);
+    if (c) {
+      const p = Math.max(0, Math.min(1, c.left / c.limit)); const sec = Math.max(0, Math.ceil(c.left / 1000)); const mine = c.seat === 'A';
+      w.classList.toggle('op', !mine); w.classList.toggle('warn', sec <= 10 && sec > 5); w.classList.toggle('crit', sec <= 5);
+      const arc = w.querySelector('.arc'); arc.setAttribute('stroke-dashoffset', RING_C * (1 - p)); arc.style.stroke = sec <= 5 ? '#ff4d4d' : sec <= 10 ? '#ffd23f' : mine ? '#4fe09a' : '#8fa3d9';
+      const n = w.querySelector('b'); if (n.textContent !== String(sec)) n.textContent = sec;
+      const l = w.querySelector('small'); const lt = mine ? 'התור שלך' : 'היריב'; if (l.textContent !== lt) l.textContent = lt;
+    }
+  }
   if (!c) return;
   const sec = Math.max(0, Math.ceil(c.left / 1000));
   if (c.seat === 'A' && sec <= 10 && sec !== CLOCK.lastSec && sec > 0) { CLOCK.lastSec = sec; sweep(sec <= 5 ? 1250 : 900, sec <= 5 ? 1100 : 820, .07, 'square', sec <= 5 ? .07 : .045); if (sec <= 5) buzz(25); }
@@ -1810,6 +1837,7 @@ function viewTable() {
       hudSide('B')),
     h('div', { class: 'T-mid' },
       h('div', { class: 'T-left' },
+        clockWidget(),
         g.cubeEnabled ? h('div', { class: 'T-cube num', title: 'קוביית הכפלה' }, g.cube.value === 1 ? 64 : g.cube.value) : null,
         ob != null ? h('button', { class: 'T-mini' + (actor(bs[ob], ob) === 'A' ? ' hot' : ''), onclick: () => { G.view = ob; G.selected = null; render(); }, 'aria-label': `עבור ללוח ${ob + 1}` }, drawBoard(bs[ob], ob, true), h('span', {}, `לוח ${ob + 1}${actor(bs[ob], ob) === 'A' ? ' · תורך!' : ''}`)) : null),
       h('div', { class: 'T-board' }, drawBoard(g, b),
