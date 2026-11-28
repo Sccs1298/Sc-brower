@@ -448,7 +448,7 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .T-clockw.warn b { color: #ffd23f; } .T-clockw.crit b { color: #ff6b6b; } .T-clockw.crit { animation: clkPulse .5s ease-in-out infinite alternate; }
 @keyframes clkPulse { to { transform: scale(1.08); } }
 body.on-table .T-left { justify-content: center; }
-@media (orientation: portrait) { body.on-table .T-tut { grid-auto-flow: row; width: 86%; justify-items: center; text-align: center; top: 6px; } }
+body.on-table .T-tut { grid-auto-flow: row; width: min(86%, 430px); justify-items: center; text-align: center; top: 6px; gap: 2px !important; line-height: 1.3; }
 /* action dial: roll → countdown → done */
 body.on-table .T-mid { grid-template-columns: 84px minmax(0, 1fr) 64px; }
 .T-clockw.act { pointer-events: auto; cursor: pointer; width: 76px; height: 76px; opacity: 1; transform: none; border-radius: 50%; animation: dialGlow 1.6s ease-in-out infinite; }
@@ -464,6 +464,18 @@ svg.board .ghost { animation: ghostPulse 1.1s ease-in-out infinite; transform-bo
 svg.board .offglow { animation: ghostPulse 1.1s ease-in-out infinite; }
 @media (orientation: portrait) { body.on-table .T-pot > :first-child { display: none; } body.on-table .T-pot { padding: 4px 10px; white-space: nowrap; } body.on-table .T-pot small { font-size: .8rem; }
   body.on-table .T-left { flex-direction: row; gap: 8px; } body.on-table .T-x2 { margin-top: 0; } body.on-table .T-clockw.act { width: 68px; height: 68px; } }
+/* avatars always fit their round frame */
+.T-av .av { width: 100% !important; height: 100% !important; border-radius: 50%; overflow: hidden; }
+/* landscape: everything in the top strip stays inside it */
+@media (orientation: landscape) {
+  body.on-table .T { grid-template-rows: 50px minmax(0, 1fr) !important; }
+  body.on-table .T-top { padding: 3px 12px !important; align-items: center; }
+  body.on-table .T-top .T-av { width: 42px; height: 42px; margin: 0 !important; border-width: 3px; }
+  body.on-table .T-hud { gap: 8px; min-width: 0; }
+  body.on-table .T-nm b { font-size: .88rem; } body.on-table .T-pip b { font-size: 1rem; } body.on-table .T-stripes { height: 9px; width: clamp(50px, 10vw, 130px); }
+  body.on-table .T-lvl { width: 18px; height: 18px; font-size: .65rem; bottom: -3px; inset-inline-start: -4px; border-width: 1.5px; }
+  body.on-table .T-pot { align-self: start; padding: 2px 14px 4px; } body.on-table .T-pot > b, body.on-table .T-pot { font-size: 1rem; } body.on-table .T-pot small { font-size: .7rem; }
+}
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash.soft { opacity: .25; animation-duration: 1.2s; }
