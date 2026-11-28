@@ -23,7 +23,7 @@ async function load() {
 }
 async function users() {
   const list = await api('/admin/users?q=' + encodeURIComponent($('#q').value));
-  $('#users').innerHTML = '<table><tr><th>כינוי</th><th>אימות</th><th>₪</th><th>נקודות</th><th>משחקים</th></tr>' + list.map((u) => `<tr><td>${esc(u.name)}</td><td>${{ verified: '✅', pending: '⏳', rejected: '❌', none: '—' }[u.kyc]}</td><td>${ILS(u.cash)}</td><td>${u.points}</td><td>${u.games}</td></tr>`).join('') + '</table>';
+  $('#users').innerHTML = '<table><tr><th>כינוי</th><th>אימות</th><th>₪</th><th>נקודות</th><th>משחקים</th><th>התחברות</th><th></th></tr>' + list.map((u) => `<tr><td>${esc(u.name)}</td><td>${{ verified: '✅', pending: '⏳', rejected: '❌', none: '—' }[u.kyc]}</td><td>${ILS(u.cash)}</td><td>${u.points}</td><td>${u.games}</td><td>${u.hasPassword ? 'סיסמה' : ''}${u.providers.length ? ' ' + esc(u.providers.join('/')) : ''}${!u.hasPassword && !u.providers.length ? '—' : ''}</td><td><button data-rec="${u.id}">קישור שחזור</button></td></tr>`).join('') + '</table>';
 }
 $('#go').onclick = () => { TOK = $('#tok').value.trim(); sessionStorage.setItem('adm', TOK); load(); };
 $('#qs').onclick = users;
@@ -38,8 +38,9 @@ $('#mk').onclick = async () => {
   } catch (e) { alert(e.message); }
 };
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-kyc],button[data-wd]'); if (!b) return;
+  const b = e.target.closest('button[data-kyc],button[data-wd],button[data-rec]'); if (!b) return;
   try {
+    if (b.dataset.rec) { const r = await api(`/admin/recover?user=${b.dataset.rec}`, 'POST'); prompt(`קישור חד-פעמי, תקף ${r.validMinutes} דקות. שלח אותו לשחקן רק אחרי שווידאת שזה הוא:`, r.link); return; }
     if (b.dataset.kyc) await api(`/admin/kyc?user=${b.dataset.kyc}&approve=${b.dataset.a}`, 'POST');
     else await api(`/admin/withdrawal?id=${b.dataset.wd}&approve=${b.dataset.a}`, 'POST');
     load();

@@ -373,6 +373,16 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .T-undo { position: absolute; top: 50%; left: 78%; translate: -50% -50%; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ff7a7a, #c8102e); border: 3px solid #fff; color: #fff; box-shadow: 0 5px 0 #7a0817, 0 10px 18px rgba(0,0,0,.45); animation: popIn .25s cubic-bezier(.2,1.6,.4,1); z-index: 4; }
 .T-undo .li { width: 22px; height: 22px; stroke-width: 3; } .T-undo:active { translate: -50% calc(-50% + 3px); box-shadow: 0 2px 0 #7a0817; }
 @keyframes popIn { from { scale: .3; opacity: 0; } }
+.authtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: rgba(0,0,0,.35); padding: 4px; border-radius: 14px; }
+.authtabs button { padding: 9px 6px; border-radius: 10px; font-weight: 800; color: var(--ink-dim); } .authtabs button[aria-selected="true"] { background: linear-gradient(180deg, #5a47d6, #3a2c9a); color: #fff; box-shadow: 0 3px 0 #1d1462; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--ink-dim); font-size: .8rem; } .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--panel-line); }
+.soc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.soc a, .soc button { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 6px; border-radius: 12px; font-weight: 800; font-size: .85rem; background: #fff; color: #1f1f1f; box-shadow: 0 3px 0 #b9b9b9; text-decoration: none; transition: transform .08s; }
+.soc .apple { background: #000; color: #fff; box-shadow: 0 3px 0 #444; } .soc .facebook { background: #1877f2; color: #fff; box-shadow: 0 3px 0 #0d4aa5; }
+.soc a:active, .soc button:active { transform: translateY(2px); } .soc .off { opacity: .5; }
+.soc svg { width: 20px; height: 20px; flex: none; }
+@media (max-height: 600px) { .overlay .card { gap: 6px; padding: 14px 18px; } .overlay h2 { font-size: 1.6rem; } .overlay .card .faint { font-size: .72rem; } .authtabs button { padding: 6px; } .overlay input { padding: 6px 10px; } }
+.autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
 @keyframes fxflash { from { opacity: 1; } to { opacity: 0; } }
@@ -1082,9 +1092,11 @@ function viewMe() {
       row(LI('award'), 'הישגים', `${Object.keys(P.ach).length}/${ACHIEVEMENTS.length}`, () => toast(ACHIEVEMENTS.filter((a) => P.ach[a.id]).map((a) => a.ic + ' ' + a.t).join(' · ') || 'עוד אין הישגים')),
       row(LI('palette'), 'לוח', SKINS.find((s) => s.id === P.skin)?.t, () => { const open = SKINS.filter((s) => level(P.xp) >= s.lv); const i = open.findIndex((s) => s.id === P.skin); P.skin = open[(i + 1) % open.length].id; save(); render(); toast('לוח: ' + SKINS.find((s) => s.id === P.skin).t); }),
       row(LI('coins'), 'מטבעות', `${fmt(P.coins)} · מילוי חינם כשנגמר`, () => { if (P.coins < 100 && Date.now() - P.lastRefill > 3600_000) { P.lastRefill = Date.now(); addCoins(300, 'מילוי חינם'); render(); } else toast('מילוי חינם זמין כשיש פחות מ-100 מטבעות, פעם בשעה'); }),
+      ONLINE ? row(LI('lock'), 'אבטחת חשבון', NET.me?.hasPassword ? 'יש סיסמה · החלפה' : 'אין סיסמה · מומלץ להגדיר', showPasswordDialog) : null,
       row(LI('scale'), 'למה זה חוקי', 'החוק, הסטטיסטיקה וניסוי חי', () => go('guide', { guideStep: 0 })),
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
-      row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); })),
+      row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); }),
+      ONLINE ? row(LI('log-out'), 'התנתקות', 'כדי להיכנס עם חשבון אחר', logout) : null),
     h('button', { class: 'L-refer', onclick: () => { const txt = `בוא לשחק איתי ${BRAND} – שש בש של מיומנות. הקוד שלי: ${CL.uid}`; try { navigator.clipboard.writeText(txt).then(() => toast('ההזמנה הועתקה'), () => toast(txt)); } catch { toast(txt); } } }, h('b', {}, 'הזמן חבר'), h('span', {}, 'שניכם מקבלים 300 מטבעות כשהוא משחק את המשחק הראשון')),
     h('p', { class: 'L-note' }, 'אייקונים: game-icons.net (CC BY 3.0) · Lucide (ISC) · דמויות: DiceBear Avataaars (Pablo Stanley) · טקסטורות עץ: Poly Haven (CC0)'));
 }
@@ -1712,25 +1724,85 @@ function netConnect() {
   const giveUp = setTimeout(() => { if (!ONLINE) try { ws.close(); } catch { /* */ } }, 3000);
   ws.onopen = () => {
     clearTimeout(giveUp); ONLINE = true; NET.ws = ws;
-    fetch('/api/config').then((r) => r.json()).then((c) => { NET.cashEnabled = !!c.realMoney; if (st.screen !== 'table') render(); }).catch(() => {});
-    const token = store.get(TOKEN_KEY, null);
-    if (token) netSend({ t: 'auth', token }); else showRegister();
+    fetch('/api/config').then((r) => r.json()).then((c) => { NET.cashEnabled = !!c.realMoney; NET.auth = c.auth || {}; refreshSocial(); if (st.screen !== 'table') render(); }).catch(() => {});
+    const hm = location.hash.match(/^#(login|social|autherr)=(.*)$/); const token = store.get(TOKEN_KEY, null);
+    if (hm) { history.replaceState(null, '', location.pathname + location.search); }
+    if (hm?.[1] === 'login') netSend({ t: 'loginCode', code: hm[2] });
+    else if (hm?.[1] === 'social') showSocialComplete(hm[2]);
+    else if (hm?.[1] === 'autherr') { showRegister(); toast(hm[2] === 'off' ? 'החיבור הזה עוד לא הופעל בשרת' : 'ההתחברות לא הצליחה. נסה שוב או היכנס עם סיסמה'); }
+    else if (token) netSend({ t: 'auth', token }); else showRegister();
   };
   ws.onmessage = (ev) => { try { onNet(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
   ws.onclose = () => { if (ONLINE) { toast('החיבור לשרת נותק – מתחבר מחדש…'); NET.ws = null; setTimeout(netConnect, 2500); } };
 }
 
-function showRegister() {
-  if ($('#reg')) return;
-  document.body.append(h('div', { class: 'overlay', id: 'reg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'reg-t' },
-    h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const f = e.target.elements; netSend({ t: 'register', name: f.nick.value, birthDate: f.bd.value, acceptTerms: f.terms.checked ? '2026-11-beta-1' : null }); } },
-      h('h2', { id: 'reg-t' }, 'ברוך הבא ל' + BRAND),
-      h('label', { class: 'f', for: 'nick' }, 'כינוי', h('input', { id: 'nick', name: 'nick', required: true, minlength: 2, maxlength: 20, value: CL.nick.replace(/\s/g, '') })),
-      h('label', { class: 'f', for: 'bd' }, 'תאריך לידה (18+)', h('input', { id: 'bd', name: 'bd', type: 'date', required: true })),
-      h('label', { class: 'acts faint', style: 'justify-content:center' }, h('input', { type: 'checkbox', name: 'terms', required: true, style: 'width:auto' }), 'קראתי ואני מסכים ל', h('a', { href: '/doc.html?f=terms.md', target: '_blank', style: 'color:var(--brass-hi)' }, 'תקנון')),
-      h('button', { class: 'btn' }, 'כניסה'),
-      h('p', { class: 'faint' }, 'משחקים על נקודות ללא ערך כספי. נשמרת רק שנת הלידה.'))));
+const SOC = {
+  google: { t: 'Google', svg: '<svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>' },
+  apple: { t: 'Apple', svg: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>' },
+  facebook: { t: 'Facebook', svg: '<svg viewBox="0 0 24 24" fill="#fff"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21h3.1z"/></svg>' },
+};
+function socialButtons() {
+  const on = NET.auth || {};
+  return h('div', { class: 'soc', id: 'soc' }, Object.entries(SOC).map(([k, v]) => {
+    const el = on[k] ? h('a', { class: k, href: `/auth/${k}/start`, 'aria-label': `המשך עם ${v.t}` }) : h('button', { type: 'button', class: k + ' off', 'aria-label': `המשך עם ${v.t}`, onclick: () => toast(`החיבור עם ${v.t} עוד לא הופעל בשרת`) });
+    el.innerHTML = v.svg + `<span>${v.t}</span>`; return el;
+  }));
 }
+function refreshSocial() { const old = $('#soc'); if (old) old.replaceWith(socialButtons()); }
+const authErr = (m) => { const e = $('#autherr'); if (e) e.textContent = m || ''; };
+const TERMS_V = '2026-11-beta-1';
+const termsLabel = () => h('label', { class: 'acts faint', style: 'justify-content:center' }, h('input', { type: 'checkbox', name: 'terms', required: true, style: 'width:auto' }), 'קראתי ואני מסכים ל', h('a', { href: '/doc.html?f=terms.md', target: '_blank', style: 'color:var(--brass-hi)' }, 'תקנון'));
+
+function showRegister(startTab = 'login') {
+  if ($('#reg')) return;
+  let tab = startTab;
+  const card = h('form', { class: 'card', novalidate: false });
+  const paint = () => {
+    card.onsubmit = (e) => {
+      e.preventDefault(); const f = e.target.elements; authErr('');
+      if (tab === 'login') netSend({ t: 'login', name: f.nick.value, password: f.pw.value });
+      else netSend({ t: 'register', name: f.nick.value, password: f.pw.value, birthDate: f.bd.value, acceptTerms: f.terms.checked ? TERMS_V : null });
+    };
+    card.replaceChildren(...[
+      h('h2', { id: 'reg-t' }, BRAND),
+      h('div', { class: 'authtabs', role: 'tablist' }, [['login', 'כניסה'], ['register', 'הרשמה']].map(([k, l]) => h('button', { type: 'button', role: 'tab', 'aria-selected': tab === k ? 'true' : 'false', onclick: () => { tab = k; paint(); } }, l))),
+      h('label', { class: 'f', for: 'nick' }, 'כינוי', h('input', { id: 'nick', name: 'nick', required: true, minlength: 2, maxlength: 20, autocomplete: 'username', value: tab === 'login' ? '' : CL.nick.replace(/\s/g, '') })),
+      h('label', { class: 'f', for: 'pw' }, tab === 'login' ? 'סיסמה' : 'סיסמה (לפחות 8 תווים)', h('input', { id: 'pw', name: 'pw', type: 'password', required: true, minlength: tab === 'login' ? 1 : 8, maxlength: 128, autocomplete: tab === 'login' ? 'current-password' : 'new-password' })),
+      tab === 'register' ? [h('label', { class: 'f', for: 'bd' }, 'תאריך לידה (18+)', h('input', { id: 'bd', name: 'bd', type: 'date', required: true })), termsLabel()] : null,
+      h('p', { class: 'autherr', id: 'autherr', role: 'alert' }),
+      h('button', { class: 'btn' }, tab === 'login' ? 'כניסה' : 'הרשמה'),
+      h('div', { class: 'or' }, 'או'),
+      socialButtons(),
+      h('p', { class: 'faint' }, 'משחקים על נקודות ללא ערך כספי. נשמרת רק שנת הלידה.')].flat().filter(Boolean));
+  };
+  paint();
+  document.body.append(h('div', { class: 'overlay', id: 'reg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'reg-t' }, card));
+}
+/** After a first-time Google/Apple/Facebook sign-in: pick a nickname and confirm age + terms. */
+function showSocialComplete(code) {
+  $('#reg')?.remove(); if ($('#soc-reg')) return;
+  document.body.append(h('div', { class: 'overlay', id: 'soc-reg', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sr-t' },
+    h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const f = e.target.elements; authErr(''); netSend({ t: 'socialRegister', code, name: f.nick.value, birthDate: f.bd.value, acceptTerms: f.terms.checked ? TERMS_V : null }); } },
+      h('h2', { id: 'sr-t' }, 'עוד רגע וזה מוכן'),
+      h('p', { class: 'faint' }, 'החיבור הצליח. בחר כינוי, ואשר שאתה בן 18 ומעלה.'),
+      h('label', { class: 'f', for: 'nick' }, 'כינוי', h('input', { id: 'nick', name: 'nick', required: true, minlength: 2, maxlength: 20, autocomplete: 'nickname' })),
+      h('label', { class: 'f', for: 'bd' }, 'תאריך לידה (18+)', h('input', { id: 'bd', name: 'bd', type: 'date', required: true })),
+      termsLabel(), h('p', { class: 'autherr', id: 'autherr', role: 'alert' }), h('button', { class: 'btn' }, 'המשך'))));
+}
+function showPasswordDialog() {
+  if ($('#pwd')) return; const has = !!NET.me?.hasPassword;
+  const close = () => $('#pwd')?.remove();
+  document.body.append(h('div', { class: 'overlay', id: 'pwd', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pwd-t' },
+    h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const f = e.target.elements; if (f.p1.value !== f.p2.value) return authErr('הסיסמאות לא זהות'); netSend({ t: 'setPassword', current: f.cur?.value, password: f.p1.value }); } },
+      h('h2', { id: 'pwd-t' }, has ? 'החלפת סיסמה' : 'הגדרת סיסמה'),
+      has ? null : h('p', { class: 'faint' }, 'בלי סיסמה, אם תנקה את הדפדפן או תחליף מכשיר, לא תוכל להיכנס שוב לחשבון.'),
+      has && !NET.me?.mustSetPassword ? h('label', { class: 'f', for: 'cur' }, 'סיסמה נוכחית', h('input', { id: 'cur', name: 'cur', type: 'password', required: true, autocomplete: 'current-password' })) : null,
+      h('label', { class: 'f', for: 'p1' }, 'סיסמה חדשה (לפחות 8 תווים)', h('input', { id: 'p1', name: 'p1', type: 'password', required: true, minlength: 8, maxlength: 128, autocomplete: 'new-password' })),
+      h('label', { class: 'f', for: 'p2' }, 'שוב', h('input', { id: 'p2', name: 'p2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
+      h('p', { class: 'autherr', id: 'autherr', role: 'alert' }),
+      h('div', { class: 'acts', style: 'justify-content:center' }, h('button', { class: 'btn' }, 'שמור'), h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'ביטול')))));
+}
+function logout() { store.set(TOKEN_KEY, null); try { NET.ws?.close(); } catch { /* */ } location.replace(location.pathname); }
 
 const STATUS_MAP = { registering: 'open', running: 'running', done: 'done', aborted: 'done' };
 function mapTour(t) {
@@ -1754,13 +1826,16 @@ function onNet(m) {
   switch (m.t) {
     case 'welcome':
       if (m.token) store.set(TOKEN_KEY, m.token);
-      $('#reg')?.remove(); syncMe(m.user); refreshLobby();
-      if (m.token && !P.stats.games) { P.seenGuide = true; save(); setTimeout(() => practice(true), 250); }
+      $('#reg')?.remove(); $('#soc-reg')?.remove(); syncMe(m.user); refreshLobby();
+      if (m.isNew) { P.seenGuide = true; save(); setTimeout(() => practice(true), 250); }
+      if (m.user.mustSetPassword) setTimeout(showPasswordDialog, 400);
       if (m.gift) toast(`+${m.gift.amount} מטבעות · מתנה יומית (רצף ${m.gift.streak})`);
       if (st.screen !== 'table') render();
       break;
     case 'me': syncMe(m.user); if (st.screen !== 'table') render(); break;
+    case 'notice': $('#pwd')?.remove(); toast(m.msg); break;
     case 'error':
+      authErr(m.msg);
       if (m.msg === 'התחברות נכשלה') { store.set(TOKEN_KEY, null); showRegister(); }
       toast(m.msg); break;
     case 'clubs': CL.clubs = m.list.map((c) => ({ id: c.id, name: c.name, logo: c.logo, members: Array(c.members).fill(''), owner: c.owner ? CL.nick : '' })); if (!['table', 'guide'].includes(st.screen)) render(); break;

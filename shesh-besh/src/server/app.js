@@ -7,6 +7,7 @@ import { FairPlay } from './anticheat.js';
 import { updateElo, START_RATING } from './rating.js';
 import { LEVELS } from '../engine/bot.js';
 import { CashService, realMoneyConfig, isSkillFormat, ILS } from './realmoney.js';
+import { hashPassword, verifyPassword, passwordProblem } from './auth.js';
 
 export const TERMS_VERSION = '2026-11-beta-1';
 // Real money is OFF unless REAL_MONEY=1 and LEGAL_APPROVAL_REF are set (see realmoney.js).
@@ -64,7 +65,7 @@ const ageOn = (birthDate, now = new Date()) => {
 };
 
 export class App {
-  constructor(store, { salt = crypto.randomBytes(16).toString('hex'), cashCfg = realMoneyConfig({}), provider } = {}) {
+  constructor(store, { salt = crypto.randomBytes(16).toString('hex'), cashCfg = realMoneyConfig({}), provider, requirePassword = false } = {}) {
     this.store = store;
     this.salt = salt;
     this.ledger = new Ledger(store);
@@ -80,6 +81,9 @@ export class App {
     this.sessionStart = new Map(); // userId -> ms
     this.tournaments = store.data.tournaments;
     this.fillTimers = new Map();
+    this.authCodes = new Map();
+    this.loginFails = new Map();
+    this.requirePassword = !!requirePassword;
     this._recoverTournaments();
     for (const type of this._activeTypes()) this._ensureOpenTournament(type);
   }
@@ -93,7 +97,15 @@ export class App {
   // ---------- users ----------
   hashIp(ip) { return crypto.createHash('sha256').update(this.salt + ip).digest('hex').slice(0, 16); }
 
-  register({ name, birthDate, acceptTerms, ip }) {
+  register({ name, birthDate, acceptTerms, ip, password, identity }) {
+    if (!identity) {
+      if (password != null && password !== '') { const bad = passwordProblem(password, name); if (bad) throw new Error(bad); }
+      else if (this.requirePassword) throw new Error('יש לבחור סיסמה');
+    }
+    return this._createUser({ name, birthDate, acceptTerms, ip, password: identity ? null : password, identity });
+  }
+
+  _createUser({ name, birthDate, acceptTerms, ip, password, identity }) {
     name = String(name || '').trim().slice(0, 20);
     if (name.length < 2) throw new Error('כינוי חייב להכיל לפחות 2 תווים');
     if (!/^[\p{L}\p{N} _.-]+$/u.test(name)) throw new Error('כינוי מכיל תווים לא חוקיים');
@@ -105,15 +117,17 @@ export class App {
     const id = 'u_' + crypto.randomBytes(6).toString('hex');
     const token = crypto.randomBytes(24).toString('hex');
     const user = {
-      id, name, tokenHash: this._th(token), birthYear: Number(birthDate.slice(0, 4)),
+      id, name, tokenHash: this._th(token), tokens: [], birthYear: Number(birthDate.slice(0, 4)),
       createdAt: new Date().toISOString(), termsVersion: TERMS_VERSION, rating: START_RATING,
       games: 0, wins: 0, ipHash: ip ? this.hashIp(ip) : null,
       limits: { dailyEntry: null, sessionReminderMin: 60, selfExcludedUntil: null },
       lastGrant: new Date().toISOString(), trophies: 0,
     };
+    if (password) user.pw = hashPassword(password);
+    if (identity) user.identities = [{ provider: identity.provider, sub: identity.sub, email: identity.email || null }];
     this.store.data.users[id] = user;
     this.ledger.grant(id, SIGNUP_GRANT, 'signup');
-    this.store.audit('register', { userId: id });
+    this.store.audit('register', { userId: id, via: identity ? identity.provider : 'password' });
     return { user, token };
   }
 
@@ -121,11 +135,91 @@ export class App {
 
   auth(token) {
     const th = this._th(token);
-    const u = Object.values(this.store.data.users).find((x) => x.tokenHash === th);
+    const u = Object.values(this.store.data.users).find((x) => x.tokenHash === th || x.tokens?.includes(th));
     if (!u) throw new Error('התחברות נכשלה');
+    return this._enter(u);
+  }
+
+  _enter(u) {
     this._weeklyGrant(u);
     u._gift = this._dailyGift(u);
     return u;
+  }
+
+  /** Each device gets its own session token (max 5 per account; the oldest is dropped). */
+  _issueToken(u) {
+    const token = crypto.randomBytes(24).toString('hex');
+    u.tokens = [...(u.tokens || []), this._th(token)].slice(-5);
+    return token;
+  }
+
+  // ---- login with nickname + password ----
+  _failsOver(key, limit) { const now = Date.now(); const a = (this.loginFails.get(key) || []).filter((t) => now - t < 15 * 60_000); this.loginFails.set(key, a); return a.length >= limit; }
+  _fail(key) { this.loginFails.set(key, [...(this.loginFails.get(key) || []), Date.now()]); }
+
+  login({ name, password, ip }) {
+    const nk = String(name || '').trim().toLowerCase().slice(0, 40); const ik = ip ? this.hashIp(ip) : 'noip';
+    if (this._failsOver('n:' + nk, 8) || this._failsOver('i:' + ik, 30)) throw new Error('יותר מדי ניסיונות. נסה שוב בעוד כמה דקות');
+    const u = Object.values(this.store.data.users).find((x) => x.name.toLowerCase() === nk);
+    const ok = verifyPassword(String(password ?? '').slice(0, 200), u?.pw);
+    if (!u || !ok) { this._fail('n:' + nk); this._fail('i:' + ik); this.store.audit('login_fail', { name: nk.slice(0, 20) }); throw new Error('כינוי או סיסמה שגויים'); }
+    this.loginFails.delete('n:' + nk);
+    const token = this._issueToken(u);
+    this.store.audit('login', { userId: u.id, via: 'password' });
+    return { user: this._enter(u), token };
+  }
+
+  /** Set or change the password. Changing it signs every other device out. */
+  setPassword(u, { current, password, token }) {
+    const bad = passwordProblem(password, u.name); if (bad) throw new Error(bad);
+    if (u.pw && !u.mustSetPassword) {
+      if (this._failsOver('p:' + u.id, 8)) throw new Error('יותר מדי ניסיונות. נסה שוב בעוד כמה דקות');
+      if (!verifyPassword(String(current ?? '').slice(0, 200), u.pw)) { this._fail('p:' + u.id); throw new Error('הסיסמה הנוכחית שגויה'); }
+    }
+    u.pw = hashPassword(password); delete u.mustSetPassword;
+    const keep = token ? this._th(token) : null;
+    u.tokenHash = keep && u.tokenHash === keep ? keep : null;
+    u.tokens = keep ? [keep] : [];
+    this.store.audit('password_set', { userId: u.id });
+  }
+
+  // ---- one-time codes (social sign-in hand-off, admin account recovery) ----
+  _code(data, ttlMs = 5 * 60_000) {
+    const now = Date.now(); for (const [k, v] of this.authCodes) if (v.exp < now) this.authCodes.delete(k);
+    const code = crypto.randomBytes(18).toString('base64url');
+    this.authCodes.set(code, { ...data, exp: now + ttlMs });
+    return code;
+  }
+  _peek(code, kind) { const c = this.authCodes.get(String(code)); if (!c || c.exp < Date.now() || c.kind !== kind) throw new Error('הקישור פג תוקף. נסה שוב'); return c; }
+
+  /** After a verified provider identity: either an existing account (login) or a new one (needs age + terms + nickname). */
+  socialEntry(identity) {
+    const u = Object.values(this.store.data.users).find((x) => x.identities?.some((i) => i.provider === identity.provider && i.sub === identity.sub));
+    if (u) return { kind: 'login', code: this._code({ kind: 'login', userId: u.id, via: identity.provider }) };
+    return { kind: 'new', code: this._code({ kind: 'new', identity }, 15 * 60_000) };
+  }
+
+  loginWithCode(code) {
+    const c = this._peek(code, 'login'); this.authCodes.delete(String(code));
+    const u = this.store.data.users[c.userId]; if (!u) throw new Error('החשבון לא נמצא');
+    if (c.reset) u.mustSetPassword = true;
+    const token = this._issueToken(u);
+    this.store.audit('login', { userId: u.id, via: c.via || 'code' });
+    return { user: this._enter(u), token };
+  }
+
+  socialRegister({ code, name, birthDate, acceptTerms, ip }) {
+    const c = this._peek(code, 'new');
+    const r = this._createUser({ name, birthDate, acceptTerms, ip, identity: c.identity });
+    this.authCodes.delete(String(code));
+    return r;
+  }
+
+  /** Admin: one-time recovery link for a player who lost access (valid 15 minutes). */
+  adminRecover(userId) {
+    if (!this.store.data.users[userId]) throw new Error('no user');
+    this.store.audit('admin_recover', { userId });
+    return this._code({ kind: 'login', userId, via: 'recovery', reset: true }, 15 * 60_000);
   }
 
   /** Fixed daily gift in beta points (never random, never money). Streak adds a little, missing a day restarts it. */
@@ -156,6 +250,7 @@ export class App {
       balance: this.ledger.balance(`user:${u.id}`), limits: u.limits,
       avgError: this.fair.avgError(u), termsVersion: u.termsVersion,
       tickets: u.tickets || { s2: 0, final: 0, live: 0 },
+      hasPassword: !!u.pw, mustSetPassword: !!u.mustSetPassword, providers: (u.identities || []).map((i) => i.provider),
       xp: u.xp || 0, level: levelFromXp(u.xp), nextLevelXp: xpForLevel(levelFromXp(u.xp) + 1), streak: u.streak || 0,
       cashBalance: this.cash.cfg.enabled ? this.cash.ledger.balance(`user:${u.id}`) : null,
     };
@@ -766,7 +861,7 @@ export class App {
   adminUsers(q = '') {
     q = String(q).trim().toLowerCase();
     return Object.values(this.store.data.users).filter((u) => !q || u.name.toLowerCase().includes(q)).slice(0, 50)
-      .map((u) => ({ id: u.id, name: u.name, kyc: u.kyc?.status || 'none', fullName: u.kyc?.fullName || null, cash: this.cash.ledger.balance(`user:${u.id}`), points: this.ledger.balance(`user:${u.id}`), games: u.games }));
+      .map((u) => ({ id: u.id, name: u.name, kyc: u.kyc?.status || 'none', fullName: u.kyc?.fullName || null, cash: this.cash.ledger.balance(`user:${u.id}`), points: this.ledger.balance(`user:${u.id}`), games: u.games, hasPassword: !!u.pw, providers: (u.identities || []).map((i) => i.provider) }));
   }
 
   // ---------- real money (wallet) ----------

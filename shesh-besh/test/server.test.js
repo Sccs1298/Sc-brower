@@ -13,7 +13,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-'));
 let proc;
 
 test.before(async () => {
-  proc = spawn(process.execPath, ['src/server/index.js'], { env: { ...process.env, PORT: String(PORT), DB_FILE: path.join(dir, 'db.json'), ADMIN_TOKEN: 'adm', BOT_DELAY_MS: '1', TOURNEY_FILL_MS: '300', RATE_LIMIT: '100000' }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['src/server/index.js'], { env: { ...process.env, PORT: String(PORT), DB_FILE: path.join(dir, 'db.json'), ADMIN_TOKEN: 'adm', BOT_DELAY_MS: '1', TOURNEY_FILL_MS: '300', RATE_LIMIT: '100000', REQUIRE_PASSWORD: '0' }, stdio: 'pipe' });
   await new Promise((res, rej) => {
     proc.stdout.on('data', (d) => String(d).includes('beta on') && res());
     proc.on('exit', rej);

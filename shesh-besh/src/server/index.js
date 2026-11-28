@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import { Store, PgStore } from './store.js';
 import { App, TERMS_VERSION, TOURNAMENT_TYPES } from './app.js';
 import { realMoneyConfig } from './realmoney.js';
+import { SocialAuth, PROVIDERS } from './auth.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = Number(process.env.PORT || 3000);
@@ -20,7 +21,8 @@ const store = process.env.DATABASE_URL ? await PgStore.open(process.env.DATABASE
 console.log(`storage: ${process.env.DATABASE_URL ? 'postgres' : DB_FILE}`);
 store.data.config ??= { salt: crypto.randomBytes(16).toString('hex') };
 const cashCfg = realMoneyConfig(process.env); // throws if REAL_MONEY=1 without LEGAL_APPROVAL_REF
-const app = new App(store, { salt: store.data.config.salt, cashCfg });
+const app = new App(store, { salt: store.data.config.salt, cashCfg, requirePassword: process.env.REQUIRE_PASSWORD !== '0' });
+const social = new SocialAuth(process.env);
 if (cashCfg.enabled) console.log(`REAL MONEY ON · legal ref: ${cashCfg.legalRef} · provider: ${app.cash.provider.name}`);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml' };
@@ -29,6 +31,22 @@ const STATIC = [
   ['/docs/', path.join(root, 'docs')],
   ['/', path.join(root, 'public')],
 ];
+
+function baseUrl(req) {
+  const env = process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (env) return env.replace(/\/+$/, '');
+  const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  return `${proto}://${req.headers.host}`;
+}
+function readForm(req) {
+  return new Promise((resolve) => {
+    let buf = ''; let big = false;
+    req.on('data', (c) => { buf += c; if (buf.length > 20_000) { big = true; req.destroy(); } });
+    req.on('end', () => resolve(big ? {} : Object.fromEntries(new URLSearchParams(buf))));
+    req.on('error', () => resolve({}));
+  });
+}
+const redirect = (res, to) => { res.writeHead(303, { location: to, 'cache-control': 'no-store' }); res.end(); };
 
 function json(res, code, body) {
   res.writeHead(code, { 'content-type': MIME['.json'], 'cache-control': 'no-store' });
@@ -61,13 +79,32 @@ const server = http.createServer((req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/health') return json(res, 200, { ok: true, terms: TERMS_VERSION });
-    if (p === '/api/config') return json(res, 200, { termsVersion: TERMS_VERSION, tournamentTypes: TOURNAMENT_TYPES, realMoney: cashCfg.enabled, paymentProvider: app.cash.provider.name });
+    if (p === '/api/config') return json(res, 200, { termsVersion: TERMS_VERSION, tournamentTypes: TOURNAMENT_TYPES, realMoney: cashCfg.enabled, paymentProvider: app.cash.provider.name, auth: social.enabled() });
     if (p === '/api/leaderboard') return json(res, 200, app.leaderboard());
     if (p === '/api/evidence') return json(res, 200, app.evidence());
     if (p === '/api/tournaments') return json(res, 200, app.listTournaments());
     if (p === '/api/verify') {
       const v = app.verify(url.searchParams.get('id'));
       return v ? json(res, 200, v) : json(res, 404, { error: 'not found' });
+    }
+    const am = p.match(/^\/auth\/(\w+)\/(start|callback)$/);
+    if (am && PROVIDERS.includes(am[1])) {
+      const provider = am[1]; const base = baseUrl(req);
+      if (am[2] === 'start' && req.method === 'GET') {
+        if (!social.enabled()[provider]) return redirect(res, '/#autherr=off');
+        return redirect(res, social.startUrl(provider, base));
+      }
+      if (am[2] === 'callback' && (req.method === 'GET' || req.method === 'POST')) {
+        (async () => {
+          const params = req.method === 'POST' ? await readForm(req) : Object.fromEntries(url.searchParams);
+          try {
+            const id = await social.handleCallback(provider, params, base);
+            const r = app.socialEntry(id);
+            redirect(res, `/#${r.kind === 'login' ? 'login' : 'social'}=${r.code}`);
+          } catch (e) { console.error(`auth ${provider}:`, e.message); redirect(res, '/#autherr=fail'); }
+        })();
+        return;
+      }
     }
     if (p.startsWith('/admin/')) {
       if (!ADMIN_TOKEN || req.headers.authorization !== `Bearer ${ADMIN_TOKEN}`) return json(res, 401, { error: 'unauthorized' });
@@ -84,6 +121,9 @@ const server = http.createServer((req, res) => {
         return json(res, 200, v);
       }
       if (p === '/admin/vouchers') return json(res, 200, app.cash.listVouchers());
+      if (req.method === 'POST' && p === '/admin/recover') {
+        try { const code = app.adminRecover(url.searchParams.get('user')); return json(res, 200, { link: `${baseUrl(req)}/#login=${code}`, validMinutes: 15 }); } catch (e) { return json(res, 404, { error: e.message }); }
+      }
       if (p === '/admin/users') return json(res, 200, app.adminUsers(url.searchParams.get('q') || ''));
       if (req.method === 'POST' && p === '/admin/withdrawal') {
         app.cash.reviewWithdrawal(url.searchParams.get('id'), url.searchParams.get('approve') !== '0')
@@ -104,7 +144,7 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 32 * 1024 });
 wss.on('connection', (ws, req) => {
   const ip = (req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || '').trim();
   const country = String(req.headers['cf-ipcountry'] || req.headers['x-country'] || '').toUpperCase() || null;
-  let user = null;
+  let user = null; let curToken = null;
   let lastMsgs = [];
   const send = (msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
   const meMsg = () => ({ t: 'me', user: app.publicUser(user), history: app.ledger.history(user.id, 30) });
@@ -120,13 +160,22 @@ wss.on('connection', (ws, req) => {
     try {
       if (msg.t === 'register') {
         const { user: u, token } = app.register({ ...msg, ip });
-        user = u;
+        user = u; curToken = token;
         app.attach(user.id, send);
-        send({ t: 'welcome', token, user: app.publicUser(user) });
+        send({ t: 'welcome', token, isNew: true, user: app.publicUser(user) });
+        return;
+      }
+      if (msg.t === 'login' || msg.t === 'loginCode' || msg.t === 'socialRegister') {
+        const r = msg.t === 'login' ? app.login({ ...msg, ip }) : msg.t === 'loginCode' ? app.loginWithCode(msg.code) : app.socialRegister({ ...msg, ip });
+        user = r.user; curToken = r.token;
+        if (ip) user.ipHash = app.hashIp(ip);
+        app.attach(user.id, send);
+        send({ t: 'welcome', token: r.token, isNew: msg.t === 'socialRegister', gift: user._gift || null, user: app.publicUser(user) });
+        user._gift = null;
         return;
       }
       if (msg.t === 'auth') {
-        user = app.auth(msg.token);
+        user = app.auth(msg.token); curToken = msg.token;
         if (ip) user.ipHash = app.hashIp(ip);
         app.attach(user.id, send);
         send({ t: 'welcome', user: app.publicUser(user), gift: user._gift || null });
@@ -136,6 +185,7 @@ wss.on('connection', (ws, req) => {
       if (!user) return send({ t: 'error', msg: 'יש להתחבר' });
       switch (msg.t) {
         case 'me': return send(meMsg());
+        case 'setPassword': app.setPassword(user, { ...msg, token: curToken }); send(meMsg()); return send({ t: 'notice', msg: 'הסיסמה עודכנה' });
         case 'bot': app.playBot(user, msg); return;
         case 'queue': return send({ t: 'queued', ...app.queue(user, msg) });
         case 'cancelQueue': app.cancelQueue(user.id); return send({ t: 'queued', matched: false, cancelled: true });
