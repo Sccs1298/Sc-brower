@@ -692,38 +692,58 @@ function coinSVG() {
 
 // ---------- sound & haptics ----------
 const audio = { ctx: null, on: store.get('sound', true) };
-function tone(freq, dur, type = 'sine', vol = .12, when = 0) {
+// ---------- audio graph (audio-design skill): sources → SFX / UI bus → master → limiter → out ----------
+// Bus gain = slider² (perceptually even), true silence at 0; a limiter keeps summed sounds off 0 dBFS.
+const volOf = (k) => { const v = P?.[k]; return v == null ? 1 : Math.max(0, Math.min(1, v)); };
+function buses(c) {
+  if (c._bus) return c._bus;
+  const lim = c.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = .002; lim.release.value = .12;
+  const master = c.createGain(); master.gain.value = .8; master.connect(lim).connect(c.destination);
+  const sfx = c.createGain(); const ui = c.createGain(); sfx.connect(master); ui.connect(master);
+  const len = Math.ceil(c.sampleRate * 2); const nb = c.createBuffer(1, len, c.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  c._bus = { sfx, ui, master, noiseBuf: nb };
+  applyVolumes(c); return c._bus;
+}
+function applyVolumes(c = audio.ctx) { if (!c?._bus) return; const sq = (k) => volOf(k) ** 2; c._bus.sfx.gain.value = sq('volSfx'); c._bus.ui.gain.value = sq('volUi'); }
+const outBus = (c, bus) => buses(c)[bus === 'ui' ? 'ui' : 'sfx'];
+function tone(freq, dur, type = 'sine', vol = .12, when = 0, bus = 'sfx') {
   if (!audio.on) return;
   try {
-    audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
-    const t0 = audio.ctx.currentTime + when;
-    const o = audio.ctx.createOscillator(); const g = audio.ctx.createGain();
-    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g).connect(audio.ctx.destination); o.start(t0); o.stop(t0 + dur);
+    const c = actx(); const t0 = c.currentTime + when;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol * jit(1, .06), t0); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(outBus(c, bus)); o.start(t0); o.stop(t0 + dur);
   } catch { /* no audio */ }
+}
+async function measureSound(fn, seconds = 1.5) {
+  const prev = audio.ctx; const on = audio.on; audio.on = true;
+  const c = new OfflineAudioContext(1, Math.ceil(44100 * seconds), 44100); audio.ctx = c; buses(c);
+  try { fn(); } finally { audio.ctx = prev; audio.on = on; }
+  const buf = await c.startRendering(); const d = buf.getChannelData(0); let pk = 0; let sum = 0;
+  for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > pk) pk = v; sum += d[i] * d[i]; }
+  return { peakDb: 20 * Math.log10(pk || 1e-9), rmsDb: 10 * Math.log10(sum / d.length || 1e-12) };
 }
 const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* none */ } };
 const jit = (v, p = .08) => v * (1 + (Math.random() * 2 - 1) * p);
-function actx() { audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); if (audio.ctx.state === 'suspended') audio.ctx.resume(); return audio.ctx; }
+function actx() { audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)(); if (audio.ctx.state === 'suspended' && !(window.OfflineAudioContext && audio.ctx instanceof OfflineAudioContext)) audio.ctx.resume().catch(() => {}); buses(audio.ctx); return audio.ctx; }
 // filtered noise burst (wood, dice clicks, cracks)
-function noise(dur, { type = 'bandpass', freq = 1000, q = 1, vol = .2, when = 0, attack = .002 } = {}) {
+function noise(dur, { type = 'bandpass', freq = 1000, q = 1, vol = .2, when = 0, attack = .002, bus = 'sfx' } = {}) {
   if (!audio.on) return;
   try {
-    const c = actx(); const t0 = c.currentTime + when; const len = Math.ceil(c.sampleRate * dur);
-    const buf = c.createBuffer(1, len, c.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource(); src.buffer = buf; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-    const g = c.createGain(); g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + attack); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    src.connect(f).connect(g).connect(c.destination); src.start(t0); src.stop(t0 + dur + .02);
+    const c = actx(); const t0 = c.currentTime + when; const B = buses(c);
+    const src = c.createBufferSource(); src.buffer = B.noiseBuf; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = c.createGain(); g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol * jit(1, .1), t0 + attack); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    src.connect(f).connect(g).connect(outBus(c, bus)); src.start(t0, Math.random() * (B.noiseBuf.duration - dur - .05)); src.stop(t0 + dur + .02);
   } catch { /* no audio */ }
 }
 // pitch sweep (thumps, pops, booms)
-function sweep(f0, f1, dur, type = 'sine', vol = .2, when = 0) {
+function sweep(f0, f1, dur, type = 'sine', vol = .2, when = 0, bus = 'sfx') {
   if (!audio.on) return;
   try {
     const c = actx(); const t0 = c.currentTime + when; const o = c.createOscillator(); const g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
-    g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
-    o.connect(g).connect(c.destination); o.start(t0); o.stop(t0 + dur + .02);
+    g.gain.setValueAtTime(vol * jit(1, .06), t0); g.gain.exponentialRampToValueAtTime(.0001, t0 + dur);
+    o.connect(g).connect(outBus(c, bus)); o.start(t0); o.stop(t0 + dur + .02);
   } catch { /* no audio */ }
 }
 const sfx = {
@@ -731,8 +751,8 @@ const sfx = {
   rattle(v = .5) { noise(.03, { freq: jit(3000, .25), q: 4, vol: .06 + v * .22 }); sweep(jit(700, .15), 380, .03, 'triangle', .04 + v * .05); },
   settle() { noise(.05, { freq: jit(1700, .1), q: 3, vol: .22 }); sweep(jit(260), 150, .06, 'sine', .14); },
   tock(hgt = 0) { noise(.06, { freq: jit(1150 + hgt * 110, .1), q: 3, vol: .32 }); sweep(jit(230 + hgt * 14), 115, .08, 'sine', .22); },
-  pick() { noise(.025, { type: 'highpass', freq: jit(2600), vol: .1 }); tone(jit(980), .04, 'sine', .05); },
-  pop() { sweep(jit(380), jit(760), .07, 'sine', .11); },
+  pick() { noise(.025, { type: 'highpass', freq: jit(2600), vol: .1, bus: 'ui' }); tone(jit(980), .04, 'sine', .05, 0, 'ui'); },
+  pop() { sweep(jit(380), jit(760), .07, 'sine', .11, 0, 'ui'); },
   thud() { sweep(jit(130), 38, .34, 'sine', .55); noise(.2, { type: 'lowpass', freq: 520, vol: .45 }); noise(.045, { type: 'highpass', freq: 3200, vol: .28 }); buzz([18, 30, 26]); },
   offN(n = 0) { this.tock(2); tone(jit(523 * 2 ** (Math.min(n, 14) / 12), .01), .16, 'triangle', .12, .02); },
   doubles() { [784, 988, 1175].forEach((f, i) => tone(jit(f, .01), .14, 'triangle', .09, i * .06)); noise(.3, { type: 'highpass', freq: 6000, vol: .05, attack: .05 }); },
@@ -766,7 +786,7 @@ const fxBoard = () => document.querySelector('.T-board > svg.board');
 function fxAt(bx, by, fn) { const b = fxBoard(); const m = (b?.querySelector('g.bd') || b)?.getScreenCTM(); if (!m) return; const p = new DOMPoint(bx, by).matrixTransform(m); fn(p.x, p.y, Math.hypot(m.a, m.b)); }
 function fxCanvas() {
   if (!FX.cv) { FX.cv = h('canvas', { id: 'fx', 'aria-hidden': 'true' }); document.body.append(FX.cv); FX.cx = FX.cv.getContext('2d'); }
-  const d = devicePixelRatio || 1; const W = Math.round(innerWidth * d); const H = Math.round(innerHeight * d);
+  const d = Math.min(devicePixelRatio || 1, 1.5); FX.dpr = d; const W = Math.round(innerWidth * d); const H = Math.round(innerHeight * d); // particles are soft: 1.5x density is plenty
   if (FX.cv.width !== W || FX.cv.height !== H) { FX.cv.width = W; FX.cv.height = H; }
   FX.cx.setTransform(d, 0, 0, d, 0, 0);
 }
@@ -787,13 +807,12 @@ function fxUpdate(dt) {
   diceUpdate(dt);
 }
 function fxDraw() {
-  fxCanvas(); const x = FX.cx; x.clearRect(0, 0, innerWidth, innerHeight);
+  fxCanvas(); const x = FX.cx; x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, FX.cv.width, FX.cv.height);
   for (const p of FX.parts) {
-    const a = Math.min(1, p.life / p.fade); x.save(); x.globalAlpha = a * p.alpha; x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.color;
+    const a = Math.min(1, p.life / p.fade); const cs = Math.cos(p.r) * FX.dpr; const sn = Math.sin(p.r) * FX.dpr; x.setTransform(cs, sn, -sn, cs, p.x * FX.dpr, p.y * FX.dpr); x.globalAlpha = a * p.alpha; x.fillStyle = p.color;
     if (p.kind === 'dust') { x.beginPath(); x.arc(0, 0, p.s * (1.7 - a * .7), 0, 7); x.fill(); }
     else if (p.kind === 'spark') { const s = p.s * (.6 + a * .4); x.beginPath(); x.moveTo(0, -s); x.lineTo(s * .22, -s * .22); x.lineTo(s, 0); x.lineTo(s * .22, s * .22); x.lineTo(0, s); x.lineTo(-s * .22, s * .22); x.lineTo(-s, 0); x.lineTo(-s * .22, -s * .22); x.closePath(); x.fill(); }
     else { x.scale(1, Math.cos(p.r * 2.3)); x.fillRect(-p.s / 2, -p.s / 5, p.s, p.s / 2.5); } // splinter / confetti flips as it spins
-    x.restore();
   }
   const svg = fxBoard();
   if (svg) { const k = FX.trauma * FX.trauma * 10; svg.style.translate = k > .05 ? `${(Math.sin(FX.t * 71) + Math.sin(FX.t * 37)) * k * .5}px ${(Math.cos(FX.t * 59) + Math.sin(FX.t * 23)) * k * .5}px` : ''; svg.style.rotate = k > .05 ? `${Math.sin(FX.t * 43) * k * .07}deg` : ''; }
@@ -948,6 +967,12 @@ P.stats.clubTours ??= 0;
 const saveCL = () => { if (!ONLINE) store.set('clubs', CL); };
 const st = { screen: 'home', guideStep: 0, tourHook: null, clubId: null, tourId: null, search: '' };
 function go(screen, extra = {}) { Object.assign(st, extra); st.screen = screen; stopTimers(); render(); window.scrollTo?.(0, 0); }
+function renderTable() {
+  const live = $('.T'); if (st.screen !== 'table' || !live || $('.V')) return render();
+  const v = viewTable();
+  for (const sel of ['.T-board', '.T-left']) { const a = live.querySelector(sel); const b = v.querySelector(sel); if (a && b) a.replaceWith(b); else return render(); }
+  clockTick();
+}
 function render() {
   const dark = st.screen === 'table' || st.screen === 'guide';
   document.body.classList.toggle('light', !dark);
@@ -1194,7 +1219,7 @@ function viewMe() {
       row(LI('zap'), 'רעידות ועצירות פגיעה', P.fxShake === false ? 'כבוי' : 'פועל', () => { P.fxShake = P.fxShake === false; save(); render(); }),
       row(LI('zap'), 'הבהובים', P.fxFlash === false ? 'מופחת' : 'רגיל', () => { P.fxFlash = P.fxFlash === false; save(); render(); }),
       row(LI('zap'), 'מהלך כפוי אוטומטי', P.autoForced === false ? 'כבוי' : 'פועל · כשיש רק אפשרות אחת', () => { P.autoForced = P.autoForced === false; save(); render(); }),
-      row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); }),
+      row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? `אפקטים ${Math.round(volOf('volSfx') * 100)}% · ממשק ${Math.round(volOf('volUi') * 100)}%` : 'כבוי', showSoundDialog),
       null),
     ONLINE ? h('button', { class: 'L-logout', onclick: () => { if (confirm('להתנתק מהחשבון?')) logout(); } }, LI('log-out'), ' התנתק') : null,
     h('button', { class: 'L-refer', onclick: () => { const txt = `בוא לשחק איתי ${BRAND} – שש בש של מיומנות. הקוד שלי: ${CL.uid}`; try { navigator.clipboard.writeText(txt).then(() => toast('ההזמנה הועתקה'), () => toast(txt)); } catch { toast(txt); } } }, h('b', {}, 'הזמן חבר'), h('span', {}, 'שניכם מקבלים 300 מטבעות כשהוא משחק את המשחק הראשון')),
@@ -1455,7 +1480,8 @@ function step() {
     const seat = actor(g, b); if (!seat) return;
     const key = b + ':' + seat; if (G.pending.has(key)) return;
     const m0 = G.M;
-    if (seat === 'B') { G.pending.add(key); G.timers.push(setTimeout(() => { G.pending.delete(key); if (G.M === m0) botStep(g, b); }, g.phase === 'move' ? 1050 : 650)); }
+    if (seat === 'B') { G.pending.add(key); const think = g.phase === 'move' ? (g.legal.length <= 1 ? 750 : 900 + Math.min(900, g.legal.length * 10) + Math.random() * 350) : 500 + Math.random() * 300;
+      G.timers.push(setTimeout(() => { G.pending.delete(key); if (G.M === m0) botStep(g, b); }, think)); }
     else if (g.phase === 'move') autoForced(b, 1000);
     else if (g.phase === 'roll' && g.rollIsForced()) { G.pending.add(key); G.timers.push(setTimeout(() => { G.pending.delete(key); if (G.M === m0 && g.phase === 'roll' && actor(g, b) === 'A') { g.roll(g.turn); sfx.dice(); step(); } }, 420)); }
   });
@@ -1540,8 +1566,8 @@ function playMove(g, b, mv, auto = false) {
   G.selected = null;
   if (p.moves.length === g.legal[0].moves.length) {
     if (auto || P.confirmMoves === false) return commitMove(g, b);
-    p.done = true; render(); // waits for "סיים" on the dial (or auto-commit just before the clock runs out)
-  } else { render(); autoForced(b, 420); }
+    p.done = true; renderTable(); // waits for "סיים" on the dial (or auto-commit just before the clock runs out)
+  } else { renderTable(); autoForced(b, 420); }
 }
 function commitMove(g, b) {
   const p = G.partial.get(b); if (!p || g.phase !== 'move') return;
@@ -1576,7 +1602,7 @@ function onPoint(g, b, idx) {
   const from = moves.filter((m) => m.from === idx);
   if (from.length) { const dests = [...new Set(from.map((m) => m.to))]; if (dests.length === 1 && G.selected?.b === b && G.selected.from === idx) { playMove(g, b, from[0]); return; } G.selected = { b, from: idx }; sfx.pick(); }
   else G.selected = null;
-  render();
+  renderTable();
 }
 
 // =====================================================================
@@ -1610,7 +1636,8 @@ function woodFill(svg, tag, attrs, tex, tint, op) {
   return true;
 }
 function checker(svg, cx, cy, color, lit, r = CR) {
-  const w = color === 'w'; const g = S('g', { filter: 'url(#chkShadow)' });
+  const w = color === 'w'; const g = S('g');
+  g.append(S('ellipse', { cx: cx + r * .06, cy: cy + r * .16, rx: r * 1.02, ry: r * .98, fill: 'rgba(0,0,0,.38)' }));
   g.append(S('circle', { cx, cy, r, fill: w ? 'url(#rimW)' : 'url(#rimB)', stroke: lit ? 'var(--brass-hi)' : w ? '#8f8a7e' : '#000', 'stroke-width': lit ? 4 : 1 })); // bevelled rim
   g.append(S('circle', { cx, cy: cy + r * .04, r: r * .8, fill: w ? 'url(#chkW)' : 'url(#chkB)' })); // face
   g.append(S('circle', { cx, cy, r: r * .8, fill: 'none', stroke: w ? 'rgba(0,0,0,.18)' : 'rgba(0,0,0,.7)', 'stroke-width': 1.2 }));
@@ -1758,7 +1785,12 @@ function ICON(name, cls = 'ic') {
 }
 function LI(name, cls = 'li') { const s = S('svg', { viewBox: '0 0 24 24', class: cls, 'aria-hidden': 'true' }); s.innerHTML = LUCIDE[name] || ''; return s; }
 const hashStr = (t) => [...String(t || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
-function avatarFor(name, size = 46) { const d = h('span', { class: 'av', style: `width:${size}px;height:${size}px`, 'aria-hidden': 'true' }); d.innerHTML = AVATARS[hashStr(name) % AVATARS.length]; return d; }
+const AV_CACHE = new Map();
+function avatarFor(name, size = 46) {
+  const i = hashStr(name) % AVATARS.length; let tpl = AV_CACHE.get(i);
+  if (!tpl) { tpl = h('span', { class: 'av', 'aria-hidden': 'true' }); tpl.innerHTML = AVATARS[i]; AV_CACHE.set(i, tpl); }
+  const d = tpl.cloneNode(true); d.style.width = d.style.height = size + 'px'; return d;
+}
 const TIPS = ['שמור עוגן בבית של היריב, זו רשת הביטחון שלך', 'בנה את הבית לפני שאתה מתחיל להוציא', 'כלי בודד ליד היריב = הזמנה להכאה', 'במאץ\' ארוך המזל מתקזז, ההחלטות מכריעות', 'נקודה 5 ונקודה 7 הן הכי חשובות בפתיחה', 'כשאתה מוביל במרוץ, פרק מגע ורוץ הביתה'];
 const FLAG = '🇮🇱';
 
@@ -1855,7 +1887,7 @@ function clockTick() {
   }
   if (!c) return;
   const sec = Math.max(0, Math.ceil(c.left / 1000));
-  if (c.seat === 'A' && sec <= 10 && sec !== CLOCK.lastSec && sec > 0) { CLOCK.lastSec = sec; sweep(sec <= 5 ? 1250 : 900, sec <= 5 ? 1100 : 820, .07, 'square', sec <= 5 ? .07 : .045); if (sec <= 5) buzz(25); }
+  if (c.seat === 'A' && sec <= 10 && sec !== CLOCK.lastSec && sec > 0) { CLOCK.lastSec = sec; sweep(sec <= 5 ? 1250 : 900, sec <= 5 ? 1100 : 820, .07, 'square', sec <= 5 ? .07 : .045, 0, 'ui'); if (sec <= 5) buzz(25); }
   if (c.seat === 'A' && c.left < 1500) { const b = Math.min(G.view, G.M.boards().length - 1); const g = G.M.boards()[b]; const p = G.partial.get(b); if (p?.done && g.phase === 'move') { commitMove(g, b); return; } }
   if (c.seat === 'A' && c.left <= 0 && !G.online && !G.M.over) {
     stopTimers(); G.partial = new Map(); G.selected = null;
@@ -1864,6 +1896,16 @@ function clockTick() {
   }
 }
 setInterval(clockTick, 200);
+const KEY_ACTIONS = { primary: [' ', 'Enter'], undo: ['Backspace', 'z', 'Z'], cancel: ['Escape'], double: ['d', 'D'] };
+document.addEventListener('keydown', (e) => {
+  if (st.screen !== 'table' || e.repeat || $('.overlay') || $('.V') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return;
+  const act = Object.keys(KEY_ACTIONS).find((k) => KEY_ACTIONS[k].includes(e.key)); if (!act) return;
+  const click = (sel) => { const el = $(sel); if (el) { e.preventDefault(); el.click(); } };
+  if (act === 'primary' && !(e.target?.closest?.('.pt-hit'))) click('.T-clockw.act');
+  else if (act === 'undo') click('.T-undo');
+  else if (act === 'double') click('.T-x2');
+  else if (act === 'cancel' && G.selected) { e.preventDefault(); G.selected = null; renderTable(); }
+});
 
 function viewTable() {
   const M = G.M; const cfg = G.cfg; const bs = M.boards();
@@ -1899,7 +1941,7 @@ function viewTable() {
         (mine && g.phase === 'doubled') ? h('div', { class: 'T-acts' },
           mine && g.phase === 'doubled' ? [h('b', { class: 'T-q' }, `היריב מכפיל ל-${g.cube.value * 2}`), h('button', { class: 'btn', onclick: act(() => g.take(me)) }, 'קבל'), h('button', { class: 'btn red', onclick: act(() => g.drop(me)) }, 'ותר')] : null,
           null) : null,
-        p && p.moves.length ? h('button', { class: 'T-undo', 'aria-label': 'בטל מהלך', onclick: () => { G.partial.delete(b); G.selected = null; sfx.pop(); render(); } }, LI('undo-2')) : null),
+        p && p.moves.length ? h('button', { class: 'T-undo', 'aria-label': 'בטל מהלך', onclick: () => { G.partial.delete(b); G.selected = null; sfx.pop(); renderTable(); } }, LI('undo-2')) : null),
       h('div', { class: 'T-right' },
         h('button', { class: 'T-rb', 'aria-label': 'תגובות', onclick: () => { G.showEmotes = !G.showEmotes; render(); } }, ICON('chat-bubble')),
         emoteBar,
@@ -2018,6 +2060,15 @@ function showPasswordDialog() {
       h('label', { class: 'f', for: 'p2' }, 'שוב', h('input', { id: 'p2', name: 'p2', type: 'password', required: true, minlength: 8, autocomplete: 'new-password' })),
       h('p', { class: 'autherr', id: 'autherr', role: 'alert' }),
       h('div', { class: 'acts', style: 'justify-content:center' }, h('button', { class: 'btn' }, 'שמור'), h('button', { type: 'button', class: 'btn ghost', onclick: close }, 'ביטול')))));
+}
+function showSoundDialog() {
+  if ($('#snd')) return;
+  const slider = (k, t) => h('label', { class: 'f' }, t, h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(volOf(k) * 100), oninput: (e) => { P[k] = e.target.value / 100; save(); applyVolumes(); }, onchange: () => (k === 'volUi' ? sfx.pop() : sfx.tock(1)) }));
+  document.body.append(h('div', { class: 'overlay', id: 'snd', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'snd-t' },
+    h('div', { class: 'card' }, h('h2', { id: 'snd-t' }, 'צלילים'),
+      h('label', { class: 'acts', style: 'justify-content:center' }, h('input', { type: 'checkbox', checked: audio.on || null, style: 'width:auto', onchange: (e) => { audio.on = e.target.checked; store.set('sound', audio.on); } }), 'צלילים פועלים'),
+      slider('volSfx', 'אפקטים במשחק (קוביות, אבנים, הכאות)'), slider('volUi', 'ממשק (כפתורים, שעון)'),
+      h('button', { class: 'btn', onclick: () => { $('#snd')?.remove(); render(); } }, 'סגור'))));
 }
 function logout() { store.set(TOKEN_KEY, null); try { NET.ws?.close(); } catch { /* */ } location.replace(location.pathname); }
 
