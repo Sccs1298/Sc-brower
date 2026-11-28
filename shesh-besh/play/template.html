@@ -382,6 +382,21 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .soc a:active, .soc button:active { transform: translateY(2px); } .soc .off { opacity: .5; }
 .soc svg { width: 20px; height: 20px; flex: none; }
 @media (max-height: 600px) { .overlay .card { gap: 6px; padding: 14px 18px; } .overlay h2 { font-size: 1.6rem; } .overlay .card .faint { font-size: .72rem; } .authtabs button { padding: 6px; } .overlay input { padding: 6px 10px; } }
+.L-chip.rk { padding: 5px 9px; color: #ffd23f; border-color: rgba(255,210,63,.4); } .L-chip.rk .li { width: 1.25em; height: 1.25em; }
+.L-logout { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 13px; border-radius: 14px; font-weight: 800; color: #ffb3b3; background: rgba(255,80,80,.1); border: 1.5px solid rgba(255,120,120,.4); }
+.L-logout:active { transform: scale(.98); }
+.RK-me { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(180deg, #4534b3, #34268f); box-shadow: 0 4px 0 #1d1462; }
+.RK-me > div:last-child { flex: 1; display: grid; gap: 4px; } .RK-me span { color: #cfc8ff; font-size: .85rem; }
+.RK-badge { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; font-size: 1.5rem; font-weight: 900; color: #3a2400; background: radial-gradient(circle at 35% 30%, #ffe680, #e0a420); border: 3px solid #fff3c4; box-shadow: 0 3px 0 #8a5a00; flex: none; }
+.RK-bar { height: 9px; border-radius: 99px; background: rgba(0,0,0,.35); overflow: hidden; } .RK-bar i { display: block; height: 100%; background: linear-gradient(90deg, #4fe09a, #b6ff8a); border-radius: 99px; transition: width .6s; }
+.RK-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.RK-row { display: grid; grid-template-columns: 34px auto 1fr auto; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: linear-gradient(180deg, #4534b3, #34268f); border: 1px solid rgba(255,255,255,.1); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 3px 0 #1d1462; }
+.RK-row.me { outline: 2px solid #ffd23f; background: linear-gradient(180deg, #5a47d6, #3d2eaa); }
+.RK-n { font-weight: 900; text-align: center; color: #cfc8ff; position: relative; display: grid; place-items: center; } .RK-n .li { width: 26px; height: 26px; stroke-width: 2.2; } .RK-n i { position: absolute; font-style: normal; font-size: .62rem; color: #2a1a00; top: 5px; }
+.RK-row.top1 .RK-n { color: #ffd23f; } .RK-row.top2 .RK-n { color: #dfe6f0; } .RK-row.top3 .RK-n { color: #e39a62; }
+.RK-id { min-width: 0; display: grid; } .RK-id b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .RK-id em { font-style: normal; color: #ffd23f; font-weight: 700; } .RK-id span { color: #cfc8ff; font-size: .75rem; }
+.RK-lv { display: grid; justify-items: center; line-height: 1.1; } .RK-lv b { font-size: 1.3rem; color: #ffd23f; } .RK-lv span { font-size: .68rem; color: #cfc8ff; }
+.RK-gap { text-align: center; color: #cfc8ff; letter-spacing: .3em; }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
@@ -860,7 +875,7 @@ function render() {
   document.body.classList.toggle('light', !dark);
   document.body.classList.toggle('on-table', st.screen === 'table');
   if (dark) { ANIM.screen = st.screen; $('#app').replaceChildren(topbar(), h('main', { class: 'stage' }, (st.screen === 'table' ? viewTable : viewGuide)())); return; }
-  const views = { cash: viewCash, home: viewClubHome, live: viewLive, s1: () => viewStage('s1'), s2: () => viewStage('s2'), final: () => viewStage('final'), me: viewMe, clubNew: viewClubNew, club: viewClub, tourNew: viewTourNew, tour: viewTour };
+  const views = { cash: viewCash, home: viewClubHome, live: viewLive, s1: () => viewStage('s1'), s2: () => viewStage('s2'), final: () => viewStage('final'), me: viewMe, ranks: viewRanks, clubNew: viewClubNew, club: viewClub, tourNew: viewTourNew, tour: viewTour };
   const changed = ANIM.screen !== st.screen; ANIM.screen = st.screen;
   $('#app').replaceChildren(h('div', { class: 'L' }, lobbyHeader(), h('main', { class: 'L-main' + (changed ? ' enter' : '') }, (views[st.screen] || viewClubHome)()), tabbar()));
 }
@@ -894,6 +909,7 @@ function lobbyHeader() {
     h('div', { class: 'L-me' }, avatar(), h('div', {}, h('b', {}, CL.nick), h('button', { class: 'L-pill', onclick: () => go('me') }, `רמה ${level(P.xp)} ›`))),
     h('div', { class: 'L-wallet' },
       h('span', { class: 'L-chip', title: 'מטבעות' }, coinSVG(), h('b', { class: 'num' }, fmt(P.coins))),
+      h('button', { class: 'L-chip rk', onclick: () => go('ranks'), title: 'טבלת דירוג', 'aria-label': 'טבלת דירוג' }, LI('trophy')),
       h('button', { class: 'L-chip tk', onclick: () => go('me'), title: 'כרטיסים' }, LI('ticket'), h('b', { class: 'num' }, t.s2 + t.final + t.live), ' כרטיסים')));
 }
 const TABS = [['home', 'מועדון', 'club'], ['live', 'אירוע חי', 'star'], ['s1', 'שלב 1', '1'], ['s2', 'שלב 2', '2'], ['final', 'גמר', 'F'], ['me', 'אני', 'me']];
@@ -907,7 +923,7 @@ function tabIcon(k, on) {
   return s;
 }
 function tabbar() {
-  const cur = ['club', 'clubNew', 'tourNew', 'tour', 'cash'].includes(st.screen) ? 'home' : st.screen;
+  const cur = ['club', 'clubNew', 'tourNew', 'tour', 'cash'].includes(st.screen) ? 'home' : st.screen === 'ranks' ? 'me' : st.screen;
   return h('nav', { class: 'L-tabs', 'aria-label': 'ניווט' },
     h('div', { class: 'L-zone' }, 'הדרך לגמר'),
     TABS.map(([id, label, ic]) => h('button', { class: 'L-tab' + (cur === id ? ' on' : ''), 'aria-current': cur === id ? 'page' : null, onclick: () => go(id) }, tabIcon(ic, cur === id), h('span', {}, label))));
@@ -1092,13 +1108,34 @@ function viewMe() {
       row(LI('award'), 'הישגים', `${Object.keys(P.ach).length}/${ACHIEVEMENTS.length}`, () => toast(ACHIEVEMENTS.filter((a) => P.ach[a.id]).map((a) => a.ic + ' ' + a.t).join(' · ') || 'עוד אין הישגים')),
       row(LI('palette'), 'לוח', SKINS.find((s) => s.id === P.skin)?.t, () => { const open = SKINS.filter((s) => level(P.xp) >= s.lv); const i = open.findIndex((s) => s.id === P.skin); P.skin = open[(i + 1) % open.length].id; save(); render(); toast('לוח: ' + SKINS.find((s) => s.id === P.skin).t); }),
       row(LI('coins'), 'מטבעות', `${fmt(P.coins)} · מילוי חינם כשנגמר`, () => { if (P.coins < 100 && Date.now() - P.lastRefill > 3600_000) { P.lastRefill = Date.now(); addCoins(300, 'מילוי חינם'); render(); } else toast('מילוי חינם זמין כשיש פחות מ-100 מטבעות, פעם בשעה'); }),
+      row(LI('trophy'), 'טבלת דירוג', 'כל השחקנים לפי רמה', () => go('ranks')),
       ONLINE ? row(LI('lock'), 'אבטחת חשבון', NET.me?.hasPassword ? 'יש סיסמה · החלפה' : 'אין סיסמה · מומלץ להגדיר', showPasswordDialog) : null,
       row(LI('scale'), 'למה זה חוקי', 'החוק, הסטטיסטיקה וניסוי חי', () => go('guide', { guideStep: 0 })),
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
       row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); }),
-      ONLINE ? row(LI('log-out'), 'התנתקות', 'כדי להיכנס עם חשבון אחר', logout) : null),
+      null),
+    ONLINE ? h('button', { class: 'L-logout', onclick: () => { if (confirm('להתנתק מהחשבון?')) logout(); } }, LI('log-out'), ' התנתק') : null,
     h('button', { class: 'L-refer', onclick: () => { const txt = `בוא לשחק איתי ${BRAND} – שש בש של מיומנות. הקוד שלי: ${CL.uid}`; try { navigator.clipboard.writeText(txt).then(() => toast('ההזמנה הועתקה'), () => toast(txt)); } catch { toast(txt); } } }, h('b', {}, 'הזמן חבר'), h('span', {}, 'שניכם מקבלים 300 מטבעות כשהוא משחק את המשחק הראשון')),
     h('p', { class: 'L-note' }, 'אייקונים: game-icons.net (CC BY 3.0) · Lucide (ISC) · דמויות: DiceBear Avataaars (Pablo Stanley) · טקסטורות עץ: Poly Haven (CC0)'));
+}
+
+// ---------- leaderboard ----------
+function viewRanks() {
+  if (ONLINE && (!st.ranksAt || Date.now() - st.ranksAt > 15000)) { st.ranksAt = Date.now(); netSend({ t: 'leaderboard' }); }
+  const R = NET.ranks; const list = R?.list || []; const me = R?.me; const mine = (r) => r.name === CL.nick;
+  const lv = level(P.xp); const cur = xpFor(lv); const nxt = xpFor(lv + 1); const pct = Math.round(Math.min(100, ((P.xp - cur) / (nxt - cur)) * 100));
+  const row = (r) => h('li', { class: 'RK-row' + (mine(r) ? ' me' : '') + (r.rank <= 3 ? ' top' + r.rank : '') },
+    h('span', { class: 'RK-n num' }, r.rank <= 3 ? LI('trophy') : r.rank, r.rank <= 3 ? h('i', {}, r.rank) : null),
+    avatarFor(r.name, 38),
+    h('div', { class: 'RK-id' }, h('b', {}, r.name, mine(r) ? h('em', {}, ' (אתה)') : null), h('span', { class: 'num' }, `${r.wins}/${r.games} ניצחונות · דירוג ${r.rating}`)),
+    h('div', { class: 'RK-lv' }, h('b', { class: 'num' }, r.level), h('span', { class: 'num' }, fmt(r.xp) + ' XP')));
+  return h('div', { class: 'L-col' },
+    h('div', { class: 'L-bar' }, h('button', { class: 'L-back', onclick: () => go('home'), 'aria-label': 'חזרה' }, '›'), h('h1', {}, 'טבלת דירוג')),
+    h('div', { class: 'RK-me' }, h('div', { class: 'RK-badge num' }, lv), h('div', {}, h('b', {}, `רמה ${lv}`), h('div', { class: 'RK-bar' }, h('i', { style: `width:${pct}%` })), h('span', { class: 'num' }, `${fmt(Math.max(0, nxt - P.xp))} XP לרמה ${lv + 1}${me ? ` · מקום ${me.rank}` : ''}`))),
+    !ONLINE ? h('p', { class: 'L-empty' }, 'הטבלה זמינה כשמחוברים לשרת.')
+      : !R ? h('p', { class: 'L-empty' }, 'טוען…')
+      : h('ol', { class: 'RK-list' }, list.map(row), me && me.rank > list.length ? [me.rank > list.length + 1 ? h('li', { class: 'RK-gap' }, '⋯') : null, row(me)] : null),
+    h('p', { class: 'L-note' }, 'הדירוג לפי רמה (XP). השוויון נשבר לפי דירוג השחקן.'));
 }
 
 // ---------- tournament detail & bracket play ----------
@@ -1847,6 +1884,7 @@ function onNet(m) {
       if (st.screen === 'clubNew' || st.screen === 'tourNew' || st.pendingClub) { st.pendingClub = false; go('club', { clubId: c.id }); } else if (!['table', 'guide'].includes(st.screen)) render();
       break;
     }
+    case 'leaderboard': NET.ranks = m; if (st.screen === 'ranks') render(); break;
     case 'tournaments': CL.tours = m.list.map(mapTour); if (!['table', 'guide'].includes(st.screen)) render(); break;
     case 'tournament': toast(`🏁 ${m.tournament?.name}: ${m.tournament?.results?.ranking?.[0] || ''} ניצח`); refreshLobby(); break;
     case 'queued': NET.queued = !m.matched && !m.cancelled; if (!m.matched && !m.cancelled) toast('מחפש יריב…'); if (st.screen !== 'table') render(); break;

@@ -801,13 +801,19 @@ export class App {
   }
 
   // ---------- public data ----------
-  leaderboard() {
+  _ranked() {
     return Object.values(this.store.data.users)
-      .filter((u) => u.games > 0)
-      .sort((a, b) => b.rating - a.rating)
-      .slice(0, 50)
-      .map((u) => ({ name: u.name, rating: u.rating, games: u.games, wins: u.wins, trophies: u.trophies }));
+      .filter((u) => (u.xp || 0) > 0 || u.games > 0)
+      .sort((a, b) => (b.xp || 0) - (a.xp || 0) || b.rating - a.rating || b.wins - a.wins || a.name.localeCompare(b.name));
   }
+
+  _rankRow(u, i) { return { rank: i + 1, name: u.name, level: levelFromXp(u.xp), xp: u.xp || 0, rating: u.rating, games: u.games, wins: u.wins, trophies: u.trophies || 0 }; }
+
+  /** Top 50 by level (XP), ties broken by rating. No ids or private data. */
+  leaderboard() { return this._ranked().slice(0, 50).map((u, i) => this._rankRow(u, i)); }
+
+  /** The caller's own row, even when outside the top 50 (or not ranked yet: placed after everyone who has played). */
+  myRank(u) { const all = this._ranked(); const i = all.findIndex((x) => x.id === u.id); return i < 0 ? this._rankRow(u, all.length) : this._rankRow(all[i], i); }
 
   /**
    * Real-world skill evidence from completed rated human matches:

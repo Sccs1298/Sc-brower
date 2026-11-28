@@ -199,7 +199,7 @@ wss.on('connection', (ws, req) => {
         case 'joinTournament': app.joinTournament(user, { ...msg, country }); send(meMsg()); return send({ t: 'tournaments', list: app.listTournaments(user) });
         case 'leaveTournament': app.leaveTournament(user, msg); send(meMsg()); return send({ t: 'tournaments', list: app.listTournaments(user) });
         case 'limits': app.setLimits(user, msg); return send(meMsg());
-        case 'leaderboard': return send({ t: 'leaderboard', list: app.leaderboard() });
+        case 'leaderboard': return send({ t: 'leaderboard', list: app.leaderboard(), me: app.myRank(user) });
         case 'wallet': return send({ t: 'wallet', wallet: app.wallet(user) });
         case 'redeem': return send({ t: 'wallet', wallet: app.redeem(user, { ...msg, country }) });
         case 'arenas': return send({ t: 'arenas', list: app.listArenas(user) });
