@@ -1146,6 +1146,7 @@ function viewMe() {
       ONLINE ? row(LI('lock'), 'אבטחת חשבון', NET.me?.hasPassword ? 'יש סיסמה · החלפה' : 'אין סיסמה · מומלץ להגדיר', showPasswordDialog) : null,
       row(LI('scale'), 'למה זה חוקי', 'החוק, הסטטיסטיקה וניסוי חי', () => go('guide', { guideStep: 0 })),
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
+      row(LI('zap'), 'מהלך כפוי אוטומטי', P.autoForced === false ? 'כבוי' : 'פועל · כשיש רק אפשרות אחת', () => { P.autoForced = P.autoForced === false; save(); render(); }),
       row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); }),
       null),
     ONLINE ? h('button', { class: 'L-logout', onclick: () => { if (confirm('להתנתק מהחשבון?')) logout(); } }, LI('log-out'), ' התנתק') : null,
@@ -1381,7 +1382,7 @@ function startMatch(cfg) {
   const seed = crypto.getRandomValues(new Uint32Array(1))[0];
   G.cfg = cfg; G.ended = false; G.view = 0; G.bubbles = {};
   G.M = cfg.mode === 'duplicate' ? new DuplicateMatch({ pairs: cfg.len, cube: false, gameDiceFn: diceFactory(seed) }) : new ClassicMatch({ target: cfg.len, cube: cfg.len > 1, gameDiceFn: diceFactory(seed) });
-  G.partial = new Map(); G.selected = null; G.last = new Map(); G.rolled = new Set();
+  G.partial = new Map(); G.selected = null; G.last = new Map(); G.rolled = new Set(); G.autoDone = new Set();
   st.screen = 'table';
   step();
 }
@@ -1390,7 +1391,7 @@ const seatOf = (color, b) => (G.M.kind === 'duplicate' ? G.M.seatOf(color, b) : 
 const actor = (g, b) => (g.phase === 'over' ? null : seatOf(g.phase === 'doubled' ? other(g.turn) : g.turn, b));
 
 function step() {
-  if (G.online) { if (st.screen === 'table') render(); if (G.M.over && !G.ended) { G.ended = true; setTimeout(finishOnline, 600); } return; }
+  if (G.online) { if (st.screen === 'table') { render(); autoCheck(); } if (G.M.over && !G.ended) { G.ended = true; setTimeout(finishOnline, 600); } return; }
   G.M.boards().forEach((g, b) => noteGameEnd(g, b));
   const before = G.M.kind === 'duplicate' ? G.M.rounds.length : G.M.games.length;
   G.M.settle();
@@ -1408,6 +1409,7 @@ function step() {
     const key = b + ':' + seat; if (G.pending.has(key)) return;
     const m0 = G.M;
     if (seat === 'B') { G.pending.add(key); G.timers.push(setTimeout(() => { G.pending.delete(key); if (G.M === m0) botStep(g, b); }, g.phase === 'move' ? 1050 : 650)); }
+    else if (g.phase === 'move') autoForced(b, 1000);
     else if (g.phase === 'roll' && g.rollIsForced()) { G.pending.add(key); G.timers.push(setTimeout(() => { G.pending.delete(key); if (G.M === m0 && g.phase === 'roll' && actor(g, b) === 'A') { g.roll(g.turn); sfx.dice(); step(); } }, 420)); }
   });
 }
@@ -1490,8 +1492,29 @@ function playMove(g, b, mv) {
   if (p.state.bar[other(g.turn)] > before.bar[other(g.turn)]) track('hits'); else if (mv.to === OFF) track('borne');
   G.selected = null;
   if (p.moves.length === g.legal[0].moves.length) { const c = g.turn; const k = stateKey(p.state); const idx = g.legal.findIndex((l) => stateKey(l.state) === k); const q = idx >= 0 ? moveError(g.legal, c, idx) : null; if (q && !q.forced && q.rank === 0 && g.legal.length >= 4) setTimeout(() => banner('בול.', 'המהלך הכי טוב בעמדה'), 80); g.move(c, p.moves); G.last.set(b, { color: c, moves: p.moves.slice() }); G.partial.delete(b); step(); }
-  else render();
+  else { render(); autoForced(b, 420); }
 }
+// ---------- forced moves play themselves ----------
+// A step is forced when it is the only legal step, or when every legal sequence ends in the same position.
+function forcedStep(g, b) {
+  const mv = nextMoves(g, b); if (!mv.length) return null;
+  if (mv.length === 1 || g.legal.length === 1) return mv.slice().sort((x, y) => x.die - y.die)[0];
+  return null;
+}
+function autoForced(b, delay) {
+  if (P.autoForced === false || !G.M || G.M.over) return;
+  const g = G.M.boards()[b]; if (!g || g.phase !== 'move' || actor(g, b) !== 'A') return;
+  const key = `${G.M.games?.length ?? 0}:${b}:${g.rollIndex}:${getPartial(g, b).moves.length}`;
+  if ((G.autoDone ??= new Set()).has(key) || !forcedStep(g, b)) return;
+  G.autoDone.add(key);
+  G.timers.push(setTimeout(() => {
+    const g2 = G.M?.boards()[b]; if (!g2 || G.M.over || g2.phase !== 'move' || actor(g2, b) !== 'A') return;
+    if (`${G.M.games?.length ?? 0}:${b}:${g2.rollIndex}:${getPartial(g2, b).moves.length}` !== key) return; // the player already moved
+    const mv = forcedStep(g2, b); if (mv) { G.selected = null; playMove(g2, b, mv); }
+  }, delay));
+}
+const autoCheck = (delay = 1000) => G.M?.boards().forEach((_, b) => autoForced(b, delay));
+
 function onPoint(g, b, idx) {
   const moves = nextMoves(g, b); if (!moves.length) return;
   if (G.selected && G.selected.b === b) { const ch = moves.filter((m) => m.from === G.selected.from && m.to === idx).sort((x, y) => x.die - y.die); if (ch.length) { playMove(g, b, ch[0]); return; } }
@@ -2055,7 +2078,7 @@ function onMatchView(view) {
   G.M = matchAdapter(view, first ? null : G.M);
   { const bi = view.boards.findIndex((x) => x.clock); const c = bi >= 0 ? view.boards[bi].clock : null; G.clockAnchor = c ? { b: bi, seat: c.seat === view.you ? 'A' : 'B', deadline: performance.now() + c.msLeft, limit: c.limitMs } : null; }
   if (first) {
-    stopTimers(); G.ended = false; G.view = 0; G.partial = new Map(); G.selected = null; G.last = new Map(); G.rolled = new Set(); G.bubbles = {};
+    stopTimers(); G.ended = false; G.view = 0; G.partial = new Map(); G.selected = null; G.last = new Map(); G.rolled = new Set(); G.bubbles = {}; G.autoDone = new Set();
     NET.ratingAtStart = NET.me?.rating ?? P.rating; NET.queued = false;
     G.cfg = { oppName: opp.name, level: opp.bot || 'intermediate', label: view.tournamentId ? 'טורניר' : 'משחק אונליין', stake: 0, arena: null };
     vsScreen(opp.name, opp.bot || 'intermediate', () => { st.screen = 'table'; render(); }, 0);
