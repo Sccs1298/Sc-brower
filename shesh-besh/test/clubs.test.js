@@ -68,3 +68,10 @@ test('8-player bracket advances through 3 rounds', () => {
   assert.equal(done.status, 'done'); assert.equal(done.rounds.length, 3); assert.equal(done.results.prizes.length, 2);
   assert.ok(app.ledger.integrity());
 });
+
+test('club list keeps the invite code (it vanished after opening a tournament)', () => {
+  const app = mk(); const host = user(app, "codehost");
+  const c = app.createClub(host, { name: 'קוד', logo: 'crown' });
+  app.createClubTournament(host, { clubId: c.id, name: 't', mode: 'classic', length: 1, size: 2, entryFee: 100, hostFeePct: 10 });
+  assert.equal(app.myClubs(host).find((x) => x.id === c.id).code, c.code);
+});

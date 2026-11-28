@@ -1756,6 +1756,7 @@ function viewClubNew() {
 function viewClub() {
   if (ONLINE && st.clubFetched !== st.clubId) { st.clubFetched = st.clubId; netSend({ t: 'club', id: st.clubId }); }
   const c = CL.clubs.find((x) => x.id === st.clubId); if (!c) return viewClubHome();
+  if (ONLINE && !c.code && st.codeAsk !== c.id) { st.codeAsk = c.id; netSend({ t: 'club', id: c.id }); } // safety net: never show an empty code
   const tours = CL.tours.filter((t) => t.clubId === c.id).sort((a, b) => (a.status === 'done') - (b.status === 'done') || a.startAt - b.startAt);
   return h('div', { class: 'L-col' },
     h('div', { class: 'L-bar' }, h('button', { class: 'L-back', onclick: () => go('home'), 'aria-label': 'חזרה' }, '›'), h('h1', {}, c.name)),
@@ -2678,7 +2679,8 @@ function onNet(m) {
       authErr(m.msg);
       if (m.msg === 'התחברות נכשלה') { store.set(TOKEN_KEY, null); showRegister(); }
       toast(m.msg); break;
-    case 'clubs': CL.clubs = m.list.map((c) => ({ id: c.id, name: c.name, logo: c.logo, members: Array(c.members).fill(''), owner: c.owner ? CL.nick : '' })); if (!['table', 'guide'].includes(st.screen)) render(); break;
+    case 'clubs': CL.clubs = m.list.map((c) => { const prev = CL.clubs.find((x) => x.id === c.id) || {}; // keep details (code, member names) the summary does not carry
+      return { ...prev, id: c.id, name: c.name, logo: c.logo, code: c.code ?? prev.code, isOwner: c.owner, members: prev.members?.length === c.members ? prev.members : Array(c.members).fill(''), owner: prev.owner || (c.owner ? CL.nick : '') }; }); if (!['table', 'guide'].includes(st.screen)) render(); break;
     case 'club': {
       const c = m.club; const i = CL.clubs.findIndex((x) => x.id === c.id);
       const loc = { id: c.id, name: c.name, logo: c.logo, members: c.members, owner: c.ownerName, code: c.code, isOwner: c.owner };

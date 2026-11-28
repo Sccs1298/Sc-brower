@@ -773,7 +773,7 @@ export class App {
   }
 
   myClubs(u) {
-    return Object.values(this._clubs()).filter((c) => c.members.includes(u.id)).map((c) => ({ id: c.id, name: c.name, logo: c.logo, members: c.members.length, owner: c.ownerId === u.id, open: Object.values(this.tournaments).filter((t) => t.clubId === c.id && t.status === 'registering').length }));
+    return Object.values(this._clubs()).filter((c) => c.members.includes(u.id)).map((c) => ({ id: c.id, name: c.name, logo: c.logo, code: c.code, members: c.members.length, owner: c.ownerId === u.id, open: Object.values(this.tournaments).filter((t) => t.clubId === c.id && t.status === 'registering').length }));
   }
 
   clubView(u, id) {
