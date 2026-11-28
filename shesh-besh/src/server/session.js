@@ -5,7 +5,7 @@ import { chooseSequence, shouldDouble, shouldTake } from '../engine/bot.js';
 import { matchSequence } from '../engine/board.js';
 import { newServerSeed, combineClientSeeds, gameDiceFactory } from './dice.js';
 
-export const TURN_LIMIT_MS = 90_000; // per decision; exceeding it forfeits the current game
+export const TURN_LIMIT_MS = Number(process.env.TURN_LIMIT_MS || 45_000); // per decision; running out loses the whole match
 const BOT_DELAY_MS = Number(process.env.BOT_DELAY_MS ?? 700);
 
 export class MatchSession {
@@ -13,7 +13,8 @@ export class MatchSession {
    * seats: { A: {userId?, bot?, name, rating, clientSeed}, B: {...} }
    * config: { mode: 'classic'|'duplicate', length, cube }
    */
-  constructor({ seats, config, hooks, tournamentId = null }) {
+  constructor({ seats, config, hooks, tournamentId = null, turnLimitMs = TURN_LIMIT_MS }) {
+    this.turnLimitMs = turnLimitMs;
     this.id = 'm_' + crypto.randomBytes(6).toString('hex');
     this.seats = seats;
     this.config = config;
@@ -117,7 +118,7 @@ export class MatchSession {
       } else if (g.phase === 'roll' && g.rollIsForced()) {
         this.timers.set(b, setTimeout(() => this._safe(() => { g.roll(color); this._after(); }), Math.min(350, BOT_DELAY_MS)));
       } else {
-        this.timers.set(b, setTimeout(() => this._safe(() => { g.resign(color); this._after(); }), TURN_LIMIT_MS));
+        this.timers.set(b, setTimeout(() => this._safe(() => { this.events.push({ t: 'timeout', seat, at: Date.now() }); this.match.forfeit(seat, 'timeout'); this._after(); }), this.turnLimitMs));
       }
     });
   }
@@ -158,7 +159,9 @@ export class MatchSession {
         canDouble: !!(yours && g.canDouble(yourColor)),
         mustAnswerDouble: !!(yours && g.phase === 'doubled'),
         legal: yours && g.phase === 'move' ? g.legal.map((l) => l.moves) : null,
-        deadline: yours ? (this.turnStart.get(b) ?? Date.now()) + TURN_LIMIT_MS : null,
+        deadline: yours ? (this.turnStart.get(b) ?? Date.now()) + this.turnLimitMs : null,
+        // whose clock is running and how much is left (relative, so client clock skew does not matter)
+        clock: actor && !this.seats[actor].bot ? { seat: actor, msLeft: Math.max(0, (this.turnStart.get(b) ?? Date.now()) + this.turnLimitMs - Date.now()), limitMs: this.turnLimitMs } : null,
         lastLog: g.log.slice(-4),
       };
     });
@@ -180,6 +183,7 @@ export class MatchSession {
       gamesFinished: done,
       over: m.over,
       winner: m.winner,
+      forfeited: m.forfeited || null,
       fairness: {
         commitment: this.commitment,
         clientSeed: this.clientSeed,
@@ -211,6 +215,7 @@ export class MatchSession {
       seats: { A: { userId: this.seats.A.userId || null, bot: this.seats.A.bot || null, name: this.seats.A.name, rating: this.seats.A.rating }, B: { userId: this.seats.B.userId || null, bot: this.seats.B.bot || null, name: this.seats.B.name, rating: this.seats.B.rating } },
       score: m.score,
       winner: m.winner,
+      forfeited: m.forfeited || null,
       fairness: { commitment: this.commitment, serverSeed: this.serverSeed, clientSeed: this.clientSeed },
       games: games.map(({ round, board, g }) => ({ round, board, rolls: g.rollIndex, result: g.result, log: g.log })),
     };

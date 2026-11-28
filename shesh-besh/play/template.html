@@ -367,7 +367,7 @@ body.light { background: #0b1220; color: #f3efe6; }
 svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .T { grid-template-rows: 40px minmax(0, 1fr) !important; gap: 4px !important; }
 .T-top { padding: 0 10px !important; border-radius: 0 0 18px 18px; overflow: visible; }
-.T-top .T-av { width: 50px; height: 50px; margin-block: -4px -14px; z-index: 2; }
+.T-top .T-av { width: 46px; height: 46px; margin-block: 8px -14px; z-index: 2; }
 .T-board > svg.board { filter: drop-shadow(0 14px 22px rgba(0,0,0,.65)); }
 .T-undo { position: absolute; top: 50%; left: 78%; translate: -50% -50%; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 35% 30%, #ff7a7a, #c8102e); border: 3px solid #fff; color: #fff; box-shadow: 0 5px 0 #7a0817, 0 10px 18px rgba(0,0,0,.45); animation: popIn .25s cubic-bezier(.2,1.6,.4,1); z-index: 4; }
 .T-undo .li { width: 22px; height: 22px; stroke-width: 3; } .T-undo:active { translate: -50% calc(-50% + 3px); box-shadow: 0 2px 0 #7a0817; }
@@ -424,6 +424,13 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
   body.on-table .T-acts { bottom: 22%; }
   body.on-table .T-pot > b, body.on-table .T-pot { font-size: 1rem; }
 }
+.T-av > svg.T-ring { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); border-radius: 0; transform: rotate(-90deg); pointer-events: none; display: none; overflow: visible; }
+.T-ring .trk { fill: none; stroke: rgba(0,0,0,.45); stroke-width: 7; } .T-ring .arc { fill: none; stroke: #4fe09a; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .2s linear, stroke .3s; filter: drop-shadow(0 0 4px currentColor); }
+.T-av.ticking > svg.T-ring { display: block; }
+.T-sec { position: absolute; bottom: -12px; left: 50%; translate: -50% 0; display: none; min-width: 30px; text-align: center; padding: 0 7px; border-radius: 99px; background: #0b1226; border: 2px solid #4fe09a; color: #4fe09a; font-weight: 900; font-size: .8rem; line-height: 1.35; z-index: 3; }
+.T-av.ticking .T-sec { display: block; } .T-av.warn .T-sec { color: #ffd23f; border-color: #ffd23f; } .T-av.crit .T-sec { color: #fff; background: #d0202c; border-color: #ff8a8a; animation: secPulse .5s ease-in-out infinite alternate; }
+.T-av.crit { animation: none; box-shadow: 0 0 0 4px rgba(255,60,60,.5), 0 0 24px #ff3b3b; }
+@keyframes secPulse { to { scale: 1.18; } }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
@@ -1367,7 +1374,7 @@ function enterArena(a) {
 function practice(first) {
   const lv = first === true ? 'beginner' : level(P.xp) >= 6 ? 'strong' : 'intermediate';
   const nm = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
-  vsScreen(nm, lv, () => startMatch({ mode: 'classic', len: 1, level: lv, oppName: nm, arena: null, label: 'אימון' }), 0);
+  vsScreen(nm, lv, () => startMatch({ mode: 'classic', len: 1, level: lv, oppName: nm, arena: null, label: 'אימון', noClock: first === true }), 0);
 }
 function startMatch(cfg) {
   stopTimers(); G.online = false;
@@ -1714,12 +1721,50 @@ function hudSide(seat) {
   const fill = Math.max(0, Math.min(1, 1 - pip / 167));
   const bub = G.bubbles[seat];
   return h('div', { class: 'T-hud ' + (me ? 'me' : 'op') },
-    h('div', { class: 'T-av ' + (me ? 'blue' : 'red') + (turn ? ' turn' : '') }, avatarFor(me ? CL.nick : G.cfg.oppName, 64),
+    h('div', { class: 'T-av ' + (me ? 'blue' : 'red') + (turn ? ' turn' : ''), 'data-seat': seat }, avatarFor(me ? CL.nick : G.cfg.oppName, 64), clockRing(),
       h('span', { class: 'T-lvl' }, me ? level(P.xp) : ({ beginner: 1, intermediate: 3, strong: 6, expert: 10 }[G.cfg.level] || 2)),
       bub ? h('span', { class: 'bubble' }, bub.e) : null),
     h('div', { class: 'T-id' }, h('div', { class: 'T-nm' }, h('b', {}, me ? CL.nick : G.cfg.oppName), h('span', {}, FLAG)),
       h('div', { class: 'T-pip num' }, h('b', {}, pip), h('span', { class: 'T-stripes', style: `--f:${fill}` }))));
 }
+// ---------- turn clock: 45s per decision; running out loses the whole match ----------
+const TURN_MS = 45_000; const RING_C = 2 * Math.PI * 46;
+const CLOCK = { key: null, seat: null, deadline: 0, limit: TURN_MS, lastSec: null };
+function clockRing() {
+  const s = S('svg', { class: 'T-ring', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+  s.append(S('circle', { cx: 50, cy: 50, r: 46, class: 'trk' }), S('circle', { cx: 50, cy: 50, r: 46, class: 'arc', 'stroke-dasharray': RING_C, 'stroke-dashoffset': 0 }));
+  return [s, h('b', { class: 'T-sec num', role: 'timer', 'aria-live': 'off' })];
+}
+function clockState() {
+  if (st.screen !== 'table' || !G.M || G.M.over || $('.V')) return null; // not during VS/results screens
+  const b = Math.min(G.view, G.M.boards().length - 1); const g = G.M.boards()[b]; const now = performance.now();
+  if (G.online) { const c = G.clockAnchor; return c && c.b === b ? { seat: c.seat, left: c.deadline - now, limit: c.limit } : null; }
+  if (G.cfg?.noClock) return null;
+  const seat = actor(g, b); if (!seat || g.phase === 'over' || (g.phase === 'roll' && g.rollIsForced())) return null;
+  const key = `${G.M.games?.length ?? 0}:${b}:${g.plies}:${g.phase}:${g.rollIndex}:${g.cube?.value}`;
+  if (key !== CLOCK.key) { CLOCK.key = key; CLOCK.deadline = now + TURN_MS; CLOCK.lastSec = null; }
+  return { seat, left: CLOCK.deadline - now, limit: TURN_MS };
+}
+function clockTick() {
+  const c = clockState();
+  document.querySelectorAll('.T-av[data-seat]').forEach((av) => {
+    const on = !!c && av.dataset.seat === c.seat; av.classList.toggle('ticking', on); if (!on) return;
+    const p = Math.max(0, Math.min(1, c.left / c.limit)); const sec = Math.max(0, Math.ceil(c.left / 1000));
+    av.classList.toggle('warn', sec <= 10 && sec > 5); av.classList.toggle('crit', sec <= 5);
+    const arc = av.querySelector('.arc'); if (arc) { arc.setAttribute('stroke-dashoffset', RING_C * (1 - p)); arc.style.stroke = sec <= 5 ? '#ff4d4d' : sec <= 10 ? '#ffd23f' : '#4fe09a'; }
+    const lab = av.querySelector('.T-sec'); if (lab && lab.textContent !== String(sec)) lab.textContent = sec;
+  });
+  if (!c) return;
+  const sec = Math.max(0, Math.ceil(c.left / 1000));
+  if (c.seat === 'A' && sec <= 10 && sec !== CLOCK.lastSec && sec > 0) { CLOCK.lastSec = sec; sweep(sec <= 5 ? 1250 : 900, sec <= 5 ? 1100 : 820, .07, 'square', sec <= 5 ? .07 : .045); if (sec <= 5) buzz(25); }
+  if (c.seat === 'A' && c.left <= 0 && !G.online && !G.M.over) {
+    stopTimers(); G.partial = new Map(); G.selected = null;
+    G.M.forfeit('A', 'timeout'); sfx.thud(); toast('נגמר הזמן');
+    step();
+  }
+}
+setInterval(clockTick, 200);
+
 function viewTable() {
   const M = G.M; const cfg = G.cfg; const bs = M.boards();
   const b = Math.min(G.view, bs.length - 1); const g = bs[b];
@@ -1767,11 +1812,11 @@ function resultScreen({ won, draw, xp, delta, prizeLine, again, close, cash }) {
     h('div', { class: 'V-half blue' }), h('div', { class: 'V-half red' }),
     h('div', { class: 'R-top' },
       h('div', { class: 'R-p' + (won ? ' win' : '') }, ringAvatar('blue', CL.nick, lv, { coins: P.coins }), h('b', {}, CL.nick)),
-      h('div', { class: 'R-mid' }, h('h2', { id: 'res-t' }, (M._line ??= draw ? 'שוויון מושלם.' : won ? ['שיעור פרטי.', 'נקי.', 'הלוח שלך.', 'כמו שעון.'][Math.floor(Math.random() * 4)] : ['הפעם לא.', 'כמעט.', 'היה צמוד.', 'עוד סיבוב?'][Math.floor(Math.random() * 4)])), h('div', { class: 'R-score num' }, `${M.score.A}:${M.score.B}`),
+      h('div', { class: 'R-mid' }, h('h2', { id: 'res-t' }, (M._line ??= M.forfeited?.reason === 'timeout' ? (M.forfeited.seat === 'A' ? 'נגמר לך הזמן.' : 'ליריב נגמר הזמן.') : draw ? 'שוויון מושלם.' : won ? ['שיעור פרטי.', 'נקי.', 'הלוח שלך.', 'כמו שעון.'][Math.floor(Math.random() * 4)] : ['הפעם לא.', 'כמעט.', 'היה צמוד.', 'עוד סיבוב?'][Math.floor(Math.random() * 4)])), h('div', { class: 'R-score num' }, `${M.score.A}:${M.score.B}`),
         h('div', { class: 'R-xp' }, ICON('star-medal', 'R-star'), h('b', { class: 'num' }, `+${xp} XP`), h('span', { class: 'R-xpbar' }, h('i', { style: `width:${pct}%` })), h('small', { class: 'num' }, `רמה ${lv} · ${pct}%`))),
       h('div', { class: 'R-p' + (!won && !draw ? ' win' : '') }, ringAvatar('red', G.cfg.oppName, { beginner: 1, intermediate: 3, strong: 6, expert: 10 }[G.cfg.level] || 2), h('b', {}, G.cfg.oppName))),
     h('div', { class: 'R-gain num' }, prizeLine ? h('span', { class: 'gold' }, prizeLine) : null, h('span', {}, `דירוג ${delta >= 0 ? '+' : ''}${delta}`), P.run >= 2 ? h('span', {}, ICON('fire', 'R-fire'), ` ${P.run} ברצף`) : null),
-    h('p', { class: 'R-why' }, won ? null : 'מה היית עושה אחרת?'),
+    h('p', { class: 'R-why' }, M.forfeited?.reason === 'timeout' ? 'לכל החלטה יש 45 שניות. מי שלא מספיק, מפסיד את המשחק.' : won ? null : 'מה היית עושה אחרת?'),
     cash && !won ? h('p', { class: 'R-why' }, 'לא מומלץ לנסות "להחזיר" הפסד בכסף. אפשר להגדיר מגבלות.') : null,
     h('div', { class: 'R-acts' }, cash ? h('button', { class: 'btn', onclick: close }, 'ללובי') : [h('button', { class: 'btn jade big', onclick: again }, 'עוד אחד'), h('button', { class: 'btn ghost', onclick: close }, 'ללובי')]));
 }
@@ -1993,6 +2038,7 @@ function matchAdapter(view, prev) {
   return {
     _view: view, _boards: boards, kind: view.kind, over: view.over, pairs: view.target, target: view.target,
     winner: view.winner === 'draw' ? 'draw' : view.winner == null ? null : view.winner === you ? 'A' : 'B',
+    forfeited: view.forfeited ? { seat: view.forfeited.seat === you ? 'A' : 'B', reason: view.forfeited.reason } : null,
     score: { A: view.score[you], B: view.score[opp] },
     rounds: { length: view.kind === 'duplicate' ? Math.floor(view.gamesFinished / 2) + 1 : 0 },
     games: { length: view.gamesFinished + 1 },
@@ -2007,6 +2053,7 @@ function onMatchView(view) {
   const oppSeat = view.you === 'A' ? 'B' : 'A'; const opp = view.players[oppSeat];
   G.online = true;
   G.M = matchAdapter(view, first ? null : G.M);
+  { const bi = view.boards.findIndex((x) => x.clock); const c = bi >= 0 ? view.boards[bi].clock : null; G.clockAnchor = c ? { b: bi, seat: c.seat === view.you ? 'A' : 'B', deadline: performance.now() + c.msLeft, limit: c.limitMs } : null; }
   if (first) {
     stopTimers(); G.ended = false; G.view = 0; G.partial = new Map(); G.selected = null; G.last = new Map(); G.rolled = new Set(); G.bubbles = {};
     NET.ratingAtStart = NET.me?.rating ?? P.rating; NET.queued = false;

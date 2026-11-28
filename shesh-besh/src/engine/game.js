@@ -190,6 +190,14 @@ export class ClassicMatch {
     return g;
   }
 
+  /** The whole match is lost by `seat` (e.g. ran out of time). Live games are conceded first so the record stays complete. */
+  forfeit(seat, reason = 'forfeit') {
+    if (this.over) return;
+    const g = this.current();
+    if (g.phase !== 'over') g.resign(this.colorOf(seat));
+    this.over = true; this.winner = seat === 'A' ? 'B' : 'A'; this.forfeited = { seat, reason };
+  }
+
   /** Boards in play (always one for classic). */
   boards() { return [this.current()]; }
   current() { return this.games[this.games.length - 1]; }
@@ -252,6 +260,12 @@ export class DuplicateMatch {
   }
 
   boards() { return this.rounds[this.rounds.length - 1]; }
+
+  forfeit(seat, reason = 'forfeit') {
+    if (this.over) return;
+    this.boards().forEach((g, b) => { if (g.phase !== 'over') g.resign(this.colorOf(seat, b)); });
+    this.over = true; this.winner = seat === 'A' ? 'B' : 'A'; this.forfeited = { seat, reason };
+  }
 
   settle() {
     const round = this.boards();
