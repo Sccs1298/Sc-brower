@@ -75,3 +75,15 @@ test('club list keeps the invite code (it vanished after opening a tournament)',
   app.createClubTournament(host, { clubId: c.id, name: 't', mode: 'classic', length: 1, size: 2, entryFee: 100, hostFeePct: 10 });
   assert.equal(app.myClubs(host).find((x) => x.id === c.id).code, c.code);
 });
+
+test('free refill: only when low, once an hour, real ledger entry', async () => {
+  const { REFILL_AMOUNT } = await import('../src/server/app.js');
+  const app = mk(); const u = user(app, 'broke');
+  assert.throws(() => app.refill(u), /פחות מ-100/);
+  app.ledger.post('entry', [{ account: `user:${u.id}`, amount: -app.ledger.balance(`user:${u.id}`) + 40 }, { account: 'house:sink', amount: app.ledger.balance(`user:${u.id}`) - 40 }]);
+  assert.throws(() => app.ledger.post('entry', [{ account: `user:${u.id}`, amount: -100 }, { account: 'house:sink', amount: 100 }]), /אין מספיק יתרה/);
+  assert.equal(app.refill(u), REFILL_AMOUNT);
+  assert.equal(app.ledger.balance(`user:${u.id}`), 40 + REFILL_AMOUNT);
+  app.ledger.post('entry', [{ account: `user:${u.id}`, amount: -300 }, { account: 'house:sink', amount: 300 }]);
+  assert.throws(() => app.refill(u), /דקות/);
+});

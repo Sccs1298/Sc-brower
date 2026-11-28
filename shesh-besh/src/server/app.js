@@ -53,6 +53,7 @@ for (const a of ARENAS) if (a.currency === 'ILS' && !isSkillFormat(a.mode, a.len
 
 export const levelFromXp = (xp) => Math.floor(Math.sqrt((xp || 0) / 40)) + 1;
 export const xpForLevel = (lv) => 40 * (lv - 1) ** 2;
+export const REFILL_BELOW = 100; export const REFILL_AMOUNT = 300;
 const DAILY_BASE = 100; const DAILY_STEP = 25;
 
 const ageOn = (birthDate, now = new Date()) => {
@@ -235,6 +236,17 @@ export class App {
     return { amount, streak: u.streak };
   }
 
+  /** Free top-up of beta points when running low (no monetary value), at most once an hour. */
+  refill(u) {
+    const bal = this.ledger.balance(`user:${u.id}`);
+    if (bal >= REFILL_BELOW) throw new Error(`מילוי חינם זמין כשיש פחות מ-${REFILL_BELOW} מטבעות`);
+    const wait = (u.lastRefill || 0) + 3600_000 - Date.now();
+    if (wait > 0) throw new Error(`מילוי חינם זמין שוב בעוד ${Math.ceil(wait / 60_000)} דקות`);
+    this.ledger.grant(u.id, REFILL_AMOUNT, 'refill');
+    u.lastRefill = Date.now(); this.store.save(); this.store.audit('refill', { userId: u.id });
+    return REFILL_AMOUNT;
+  }
+
   _weeklyGrant(u) {
     const last = new Date(u.lastGrant || 0).getTime();
     if (Date.now() - last > 7 * 86400_000 && this.ledger.balance(`user:${u.id}`) < SIGNUP_GRANT) {
@@ -250,6 +262,7 @@ export class App {
       balance: this.ledger.balance(`user:${u.id}`), limits: u.limits,
       avgError: this.fair.avgError(u), termsVersion: u.termsVersion,
       tickets: u.tickets || { s2: 0, final: 0, live: 0 },
+      refillAt: (u.lastRefill || 0) + 3600_000,
       hasPassword: !!u.pw, mustSetPassword: !!u.mustSetPassword, providers: (u.identities || []).map((i) => i.provider),
       xp: u.xp || 0, level: levelFromXp(u.xp), nextLevelXp: xpForLevel(levelFromXp(u.xp) + 1), streak: u.streak || 0,
       cashBalance: this.cash.cfg.enabled ? this.cash.ledger.balance(`user:${u.id}`) : null,

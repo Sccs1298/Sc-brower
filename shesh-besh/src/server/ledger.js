@@ -34,7 +34,7 @@ export class Ledger {
     if (!entries.every((e) => Number.isInteger(e.amount))) throw new Error('amounts must be integers');
     for (const e of entries) {
       if (/^(user|pool|hold):/.test(e.account) && e.amount < 0 && this.balance(e.account) + e.amount < 0) {
-        throw new Error('insufficient balance');
+        throw new Error('אין מספיק יתרה');
       }
     }
     const tx = { id: `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`, at: new Date().toISOString(), kind, currency: this.currency, entries, meta };

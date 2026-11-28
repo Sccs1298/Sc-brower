@@ -185,6 +185,7 @@ wss.on('connection', (ws, req) => {
       if (!user) return send({ t: 'error', msg: 'יש להתחבר' });
       switch (msg.t) {
         case 'me': return send(meMsg());
+        case 'refill': { const n = app.refill(user); send(meMsg()); return send({ t: 'notice', msg: `+${n} מטבעות · מילוי חינם` }); }
         case 'setPassword': app.setPassword(user, { ...msg, token: curToken }); send(meMsg()); return send({ t: 'notice', msg: 'הסיסמה עודכנה' });
         case 'bot': app.playBot(user, msg); return;
         case 'queue': return send({ t: 'queued', ...app.queue(user, msg) });
