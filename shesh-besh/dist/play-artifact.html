@@ -442,6 +442,21 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 @keyframes clkPulse { to { transform: scale(1.08); } }
 body.on-table .T-left { justify-content: center; }
 @media (orientation: portrait) { body.on-table .T-tut { grid-auto-flow: row; width: 86%; justify-items: center; text-align: center; top: 6px; } }
+/* action dial: roll → countdown → done */
+body.on-table .T-mid { grid-template-columns: 84px minmax(0, 1fr) 64px; }
+.T-clockw.act { pointer-events: auto; cursor: pointer; width: 76px; height: 76px; opacity: 1; transform: none; border-radius: 50%; animation: dialGlow 1.6s ease-in-out infinite; }
+.T-clockw.roll .trk { fill: #1f6fe0; } .T-clockw.done .trk { fill: #1f9d4c; }
+.T-clockw.act b { font-size: 1.15rem; margin-top: -10px; } .T-clockw.act small { bottom: 11px; font-size: .75rem; color: #e9f2ff; }
+.T-clockw.act:active { transform: scale(.94); }
+@keyframes dialGlow { 50% { box-shadow: 0 0 0 6px rgba(79,224,154,.25), 0 0 26px rgba(79,224,154,.55); } }
+.T-x2 { width: 46px; height: 46px; border-radius: 50%; margin-top: 8px; font-weight: 900; font-size: 1rem; color: #3a2400; background: radial-gradient(circle at 35% 30%, #ffd56a, #f08a00); border: 3px solid #fff1c4; box-shadow: 0 4px 0 #8a4a00, 0 8px 16px rgba(0,0,0,.4); }
+.T-x2:active { transform: translateY(3px); box-shadow: 0 1px 0 #8a4a00; }
+body.on-table .T-left { flex-direction: column; }
+svg.board .ghost { animation: ghostPulse 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes ghostPulse { 50% { opacity: .55; transform: scale(.94); } }
+svg.board .offglow { animation: ghostPulse 1.1s ease-in-out infinite; }
+@media (orientation: portrait) { body.on-table .T-pot > :first-child { display: none; } body.on-table .T-pot { padding: 4px 10px; white-space: nowrap; } body.on-table .T-pot small { font-size: .8rem; }
+  body.on-table .T-left { flex-direction: row; gap: 8px; } body.on-table .T-x2 { margin-top: 0; } body.on-table .T-clockw.act { width: 68px; height: 68px; } }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
@@ -1327,7 +1342,7 @@ const xpFor = (lv) => 40 * (lv - 1) ** 2;
 const DAY = 86400000;
 
 const PIPS = { 1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[28, 28], [50, 50], [72, 72]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]], 5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]], 6: [[28, 26], [72, 26], [28, 50], [72, 50], [28, 74], [72, 74]] };
-const DIE_SKIN = { ivory: ['#fffdf6', '#e3d6b6', '#9c8a60', '#231c14'], gold: ['#ffe7a3', '#c9952c', '#7a5417', '#231c14'], red: ['#f0464a', '#8e0f19', '#5a0710', '#fff6ee'] };
+const DIE_SKIN = { used: ['#5a5a66', '#2a2a31', '#15151a', '#b7b7c4'], ivory: ['#fffdf6', '#e3d6b6', '#9c8a60', '#231c14'], gold: ['#ffe7a3', '#c9952c', '#7a5417', '#231c14'], red: ['#f0464a', '#8e0f19', '#5a0710', '#fff6ee'] };
 function dieSVG(n, cls = '', skin) {
   const svg = S('svg', { viewBox: '0 0 100 100', class: cls, role: 'img', 'aria-label': `קובייה ${n}` });
   const id = 'dg' + Math.random().toString(36).slice(2, 7);
@@ -1596,7 +1611,7 @@ function render() {
   const dark = st.screen === 'table' || st.screen === 'guide';
   document.body.classList.toggle('light', !dark);
   document.body.classList.toggle('on-table', st.screen === 'table');
-  if (dark) { ANIM.screen = st.screen; $('#app').replaceChildren(topbar(), h('main', { class: 'stage' }, (st.screen === 'table' ? viewTable : viewGuide)())); return; }
+  if (dark) { ANIM.screen = st.screen; $('#app').replaceChildren(topbar(), h('main', { class: 'stage' }, (st.screen === 'table' ? viewTable : viewGuide)())); if (st.screen === 'table') clockTick(); return; } // paint the clock before the first frame: no flicker
   const views = { cash: viewCash, home: viewClubHome, live: viewLive, s1: () => viewStage('s1'), s2: () => viewStage('s2'), final: () => viewStage('final'), me: viewMe, ranks: viewRanks, clubNew: viewClubNew, club: viewClub, tourNew: viewTourNew, tour: viewTour };
   const changed = ANIM.screen !== st.screen; ANIM.screen = st.screen;
   $('#app').replaceChildren(h('div', { class: 'L' }, lobbyHeader(), h('main', { class: 'L-main' + (changed ? ' enter' : '') }, (views[st.screen] || viewClubHome)()), tabbar()));
@@ -2175,13 +2190,21 @@ function nextMoves(g, b) {
       if (reachable(applyMove(p.state, c, { from, to }), c, r2, finals, full, p.moves.length + 1)) out.push({ from, to, die, dieIndex: i }); } }
   return out;
 }
-function playMove(g, b, mv) {
+function playMove(g, b, mv, auto = false) {
   const p = getPartial(g, b); const before = p.state;
   p.state = applyMove(p.state, g.turn, mv); p.moves.push({ from: mv.from, to: mv.to }); p.remaining.splice(mv.dieIndex, 1);
   if (p.state.bar[other(g.turn)] > before.bar[other(g.turn)]) track('hits'); else if (mv.to === OFF) track('borne');
   G.selected = null;
-  if (p.moves.length === g.legal[0].moves.length) { const c = g.turn; const k = stateKey(p.state); const idx = g.legal.findIndex((l) => stateKey(l.state) === k); const q = idx >= 0 ? moveError(g.legal, c, idx) : null; if (q && !q.forced && q.rank === 0 && g.legal.length >= 4) setTimeout(() => banner('בול.', 'המהלך הכי טוב בעמדה'), 80); g.move(c, p.moves); G.last.set(b, { color: c, moves: p.moves.slice() }); G.partial.delete(b); step(); }
-  else { render(); autoForced(b, 420); }
+  if (p.moves.length === g.legal[0].moves.length) {
+    if (auto || P.confirmMoves === false) return commitMove(g, b);
+    p.done = true; render(); // waits for "סיים" on the dial (or auto-commit just before the clock runs out)
+  } else { render(); autoForced(b, 420); }
+}
+function commitMove(g, b) {
+  const p = G.partial.get(b); if (!p || g.phase !== 'move') return;
+  const c = g.turn; const k = stateKey(p.state); const idx = g.legal.findIndex((l) => stateKey(l.state) === k);
+  const q = idx >= 0 ? moveError(g.legal, c, idx) : null; if (q && !q.forced && q.rank === 0 && g.legal.length >= 4) setTimeout(() => banner('בול.', 'המהלך הכי טוב בעמדה'), 80);
+  g.move(c, p.moves); G.last.set(b, { color: c, moves: p.moves.slice() }); G.partial.delete(b); sfx.pop(); step();
 }
 // ---------- forced moves play themselves ----------
 // A step is forced when it is the only legal step, or when every legal sequence ends in the same position.
@@ -2199,7 +2222,7 @@ function autoForced(b, delay) {
   G.timers.push(setTimeout(() => {
     const g2 = G.M?.boards()[b]; if (!g2 || G.M.over || g2.phase !== 'move' || actor(g2, b) !== 'A') return;
     if (`${G.M.games?.length ?? 0}:${b}:${g2.rollIndex}:${getPartial(g2, b).moves.length}` !== key) return; // the player already moved
-    const mv = forcedStep(g2, b); if (mv) { G.selected = null; playMove(g2, b, mv); }
+    const mv = forcedStep(g2, b); if (mv) { G.selected = null; playMove(g2, b, mv, true); }
   }, delay));
 }
 const autoCheck = (delay = 1000) => G.M?.boards().forEach((_, b) => autoForced(b, delay));
@@ -2283,7 +2306,9 @@ function drawBoard(g, b, mini = false) {
     const nMe = ownCount(s, me, i); const nOp = oppCount(s, me, i); const n = nMe || nOp; const c = nMe ? me : op;
     const stp = n > 5 ? Math.min((tip - 2 * CR + 8) / (n - 1), 2 * CR) : 2 * CR;
     for (let k = 0; k < n; k++) { const cy = top ? PAD + CR + 2 + k * stp : BH - PAD - CR - 2 - k * stp; put(i, checker(svg, x + COLW / 2, cy, c, srcs.has(i) && sel == null && k === n - 1), x + COLW / 2, cy, c); }
-    if (dests.has(i)) { const k = Math.min(n, 4); svg.append(S('circle', { cx: x + COLW / 2, cy: top ? PAD + CR + 2 + k * 2 * CR : BH - PAD - CR - 2 - k * 2 * CR, r: 9, fill: 'var(--brass-hi)', class: 'dest' })); }
+    if (n > 5) { const ty = top ? PAD + CR + 2 + (n - 1) * stp : BH - PAD - CR - 2 - (n - 1) * stp; svg.append(label({ x: x + COLW / 2, y: ty + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 900, fill: c === 'w' ? '#3a3a40' : '#f4f4f6', 'pointer-events': 'none' }, n)); }
+    if (dests.has(i)) { const hit = nOp === 1; const k = hit ? 0 : Math.min(n, 4); const cy = top ? PAD + CR + 2 + k * 2 * CR : BH - PAD - CR - 2 - k * 2 * CR; const gx = x + COLW / 2;
+      svg.append(S('circle', { cx: gx, cy, r: CR * .92, fill: me === 'w' ? 'rgba(255,255,255,.38)' : 'rgba(20,20,26,.45)', stroke: hit ? '#ff6b6b' : 'var(--brass-hi)', 'stroke-width': 3, 'stroke-dasharray': '6 5', class: 'dest ghost' })); }
     if (!mini) {
       svg.append(label({ x: x + COLW / 2, y: top ? 15 : BH - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'rgba(255,240,210,.55)' }, i + 1));
       const hit = S('rect', { x, y: top ? PAD : BH / 2, width: COLW, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', tabindex: srcs.has(i) || dests.has(i) ? 0 : -1, role: 'button', 'aria-label': `נקודה ${i + 1}: ${nMe ? `${nMe} שלך` : nOp ? `${nOp} של היריב` : 'ריקה'}${srcs.has(i) ? ' · אפשר להזיז' : ''}${dests.has(i) ? ' · יעד' : ''}` });
@@ -2295,7 +2320,7 @@ function drawBoard(g, b, mini = false) {
   const bx = PAD + COLW * 6 + BARW / 2;
   for (const [c, top] of [[op, true], [me, false]]) { const n = s.bar[c]; const lit = c === me && srcs.has(BAR); for (let k = 0; k < Math.min(n, 4); k++) { const cy = top ? BH / 2 - 36 - k * 34 : BH / 2 + 36 + k * 34; put('bar', checker(svg, bx, cy, c, lit && k === Math.min(n, 4) - 1, 19), bx, cy, c); } if (n > 4) svg.append(label({ x: bx, y: top ? BH / 2 - 12 : BH / 2 + 20, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 800 }, '×' + n)); }
   const ox = BW + 2; const tw = OFFW - 6;
-  svg.append(S('rect', { x: ox, y: PAD, width: tw, height: BH - 2 * PAD, rx: 8, fill: dests.has(OFF) ? 'rgba(255,215,122,.35)' : 'rgba(0,0,0,.35)', stroke: dests.has(OFF) ? 'var(--brass-hi)' : 'none', 'stroke-width': 2.5 }));
+  svg.append(S('rect', { x: ox, y: PAD, width: tw, height: BH - 2 * PAD, rx: 8, class: dests.has(OFF) ? 'offglow' : null, fill: dests.has(OFF) ? 'rgba(255,215,122,.35)' : 'rgba(0,0,0,.35)', stroke: dests.has(OFF) ? 'var(--brass-hi)' : 'none', 'stroke-width': 2.5 }));
   for (const [c, top] of [[op, true], [me, false]]) for (let k = 0; k < s.off[c]; k++) { const y = top ? PAD + 6 + k * 13 : BH - PAD - 16 - k * 13; const r = S('rect', { x: ox + 6, y, width: tw - 12, height: 10, rx: 3, fill: c === 'w' ? '#efe4c8' : '#2b2420', stroke: '#000', 'stroke-opacity': .4 }); svg.append(r); put('off', r, ox + tw / 2, y + 5, c); }
   if (!mini) {
     for (const [c, top] of [[op, true], [me, false]]) { const y = top ? BH / 2 - 34 : BH / 2 + 8; svg.append(S('rect', { x: ox + 3, y, width: tw - 6, height: 26, rx: 5, fill: 'rgba(0,0,0,.55)', stroke: 'rgba(255,255,255,.15)' }), label({ x: ox + tw / 2, y: y + 18, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, fill: c === me ? '#9cc4ff' : '#ff9aaa' }, pipCount(s, c))); }
@@ -2308,9 +2333,9 @@ function drawBoard(g, b, mini = false) {
       const skin = mineTurn ? 'red' : undefined; const seed = hashStr(`${b}:${g.rollIndex}:${g.dice.join('')}`);
       dd.forEach((v, k) => { let used = false; if (rem) { const j = rem.indexOf(v); if (j >= 0) rem.splice(j, 1); else used = true; }
         const sz = dd.length > 2 ? 32 : 38; const x = cx - (dd.length * (sz + 14)) / 2 + k * (sz + 14); const y = BH / 2 - sz / 2 + (((seed >> (k * 3)) & 7) - 3.5) * 3;
-        const rot = (((seed >> (k * 5 + 2)) & 31) - 15) * 1.6 - (V ? 90 : 0); const gg = S('g', { class: 'sdie', opacity: used ? .3 : 1, filter: 'url(#chkShadow)' });
+        const rot = (((seed >> (k * 5 + 2)) & 31) - 15) * 1.6 - (V ? 90 : 0); const gg = S('g', { class: 'sdie' + (used ? ' used' : ''), opacity: used ? .8 : 1, filter: 'url(#chkShadow)' });
         const gr = S('g', { transform: `rotate(${rot} ${x + sz / 2} ${y + sz / 2})` });
-        const die = dieSVG(v, '', skin); die.setAttribute('x', x); die.setAttribute('y', y); die.setAttribute('width', sz); die.setAttribute('height', sz); gr.append(die); gg.append(gr); svg.append(gg);
+        const die = dieSVG(v, '', used ? 'used' : skin); die.setAttribute('x', x); die.setAttribute('y', y); die.setAttribute('width', sz); die.setAttribute('height', sz); gr.append(die); gg.append(gr); svg.append(gg);
         els.push({ g: gg, die, skin }); tg.push({ x: x + sz / 2, y: y + sz / 2, sz }); });
       const dkey = `${b}:${g.rollIndex}:${g.dice.join('')}`;
       if (fresh) diceThrow(dkey, tg, dd, mineTurn, mineTurn ? { x0: colX(6) + 4, x1: colX(11) + COLW - 4, y0: PAD + 4, y1: BH - PAD - 4 } : { x0: PAD + 4, x1: colX(5) + COLW - 4, y0: PAD + 4, y1: BH - PAD - 4 });
@@ -2460,10 +2485,11 @@ function clockState() {
   if (key !== CLOCK.key) { CLOCK.key = key; CLOCK.deadline = now + TURN_MS; CLOCK.lastSec = null; }
   return { seat, left: CLOCK.deadline - now, limit: TURN_MS };
 }
-function clockWidget() {
+function clockWidget(mode = 'clock', onclick = null, label = '') {
   const s = S('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
   s.append(S('circle', { cx: 50, cy: 50, r: 46, class: 'trk' }), S('circle', { cx: 50, cy: 50, r: 46, class: 'arc', 'stroke-dasharray': RING_C, 'stroke-dashoffset': 0 }));
-  return h('div', { class: 'T-clockw', role: 'timer', 'aria-label': 'זמן לתור' }, s, h('b', { class: 'num' }), h('small', {}));
+  const tag = onclick ? 'button' : 'div';
+  return h(tag, { class: 'T-clockw ' + mode + (onclick ? ' act' : ''), 'data-mode': mode, onclick, 'aria-label': onclick ? label : 'זמן לתור', role: onclick ? null : 'timer' }, s, h('b', { class: mode === 'clock' ? 'num' : '' }, label || ''), h('small', { class: 'num' }));
 }
 function clockTick() {
   const c = clockState();
@@ -2481,13 +2507,15 @@ function clockTick() {
       const p = Math.max(0, Math.min(1, c.left / c.limit)); const sec = Math.max(0, Math.ceil(c.left / 1000)); const mine = c.seat === 'A';
       w.classList.toggle('op', !mine); w.classList.toggle('warn', sec <= 10 && sec > 5); w.classList.toggle('crit', sec <= 5);
       const arc = w.querySelector('.arc'); arc.setAttribute('stroke-dashoffset', RING_C * (1 - p)); arc.style.stroke = sec <= 5 ? '#ff4d4d' : sec <= 10 ? '#ffd23f' : mine ? '#4fe09a' : '#8fa3d9';
-      const n = w.querySelector('b'); if (n.textContent !== String(sec)) n.textContent = sec;
-      const l = w.querySelector('small'); const lt = mine ? 'התור שלך' : 'היריב'; if (l.textContent !== lt) l.textContent = lt;
+      const n = w.querySelector('b'); const l = w.querySelector('small');
+      if (w.dataset.mode === 'clock') { if (n.textContent !== String(sec)) n.textContent = sec; const lt = mine ? 'התור שלך' : 'היריב'; if (l.textContent !== lt) l.textContent = lt; }
+      else if (l.textContent !== String(sec)) l.textContent = sec;
     }
   }
   if (!c) return;
   const sec = Math.max(0, Math.ceil(c.left / 1000));
   if (c.seat === 'A' && sec <= 10 && sec !== CLOCK.lastSec && sec > 0) { CLOCK.lastSec = sec; sweep(sec <= 5 ? 1250 : 900, sec <= 5 ? 1100 : 820, .07, 'square', sec <= 5 ? .07 : .045); if (sec <= 5) buzz(25); }
+  if (c.seat === 'A' && c.left < 1500) { const b = Math.min(G.view, G.M.boards().length - 1); const g = G.M.boards()[b]; const p = G.partial.get(b); if (p?.done && g.phase === 'move') { commitMove(g, b); return; } }
   if (c.seat === 'A' && c.left <= 0 && !G.online && !G.M.over) {
     stopTimers(); G.partial = new Map(); G.selected = null;
     G.M.forfeit('A', 'timeout'); sfx.thud(); toast('נגמר הזמן');
@@ -2509,6 +2537,9 @@ function viewTable() {
   // first-move banner per game
   const gk = `${M.kind === 'duplicate' ? M.rounds.length : M.games.length}:${b}`;
   if (!G.opened?.has(gk) && g.plies === 0 && g.phase === 'move') { (G.opened ??= new Set()).add(gk); setTimeout(() => banner(mine ? 'אתה פותח' : 'הוא פותח', null, mine ? 'gold' : 'plain'), 60); }
+  const dial = canDouble ? clockWidget('roll', act(() => { g.roll(me); sfx.dice(); }), 'הטל')
+    : p?.done ? clockWidget('done', () => commitMove(g, b), 'סיים')
+    : clockWidget();
   const tutorial = mine && g.phase === 'move' && P.stats.games === 0 && !P.skipTut && !(p && p.moves.length);
   const emoteBar = G.showEmotes ? h('div', { class: 'T-emotes', role: 'group', 'aria-label': 'תגובות' }, ['👏', '🔥', '🤔', '😅', '🎲', '👍'].map((e) => h('button', { 'aria-label': 'תגובה ' + e, onclick: () => { G.showEmotes = false; emote('A', e); if (Math.random() < .4) setTimeout(() => emote('B', ['👍', '😄', '🙏', '😤'][Math.floor(Math.random() * 4)]), 900); } }, e))) : null;
   return h('div', { class: 'T' },
@@ -2518,14 +2549,13 @@ function viewTable() {
       hudSide('B')),
     h('div', { class: 'T-mid' },
       h('div', { class: 'T-left' },
-        clockWidget(),
+        dial,
+        canDouble ? h('button', { class: 'T-x2 num', 'aria-label': `הכפל ל-${g.cube.value * 2}`, onclick: act(() => g.double(me)) }, `×${g.cube.value * 2}`) : null,
         g.cubeEnabled ? h('div', { class: 'T-cube num', title: 'קוביית הכפלה' }, g.cube.value === 1 ? 64 : g.cube.value) : null,
         ob != null ? h('button', { class: 'T-mini' + (actor(bs[ob], ob) === 'A' ? ' hot' : ''), onclick: () => { G.view = ob; G.selected = null; render(); }, 'aria-label': `עבור ללוח ${ob + 1}` }, drawBoard(bs[ob], ob, true), h('span', {}, `לוח ${ob + 1}${actor(bs[ob], ob) === 'A' ? ' · תורך!' : ''}`)) : null),
       h('div', { class: 'T-board' }, drawBoard(g, b),
         tutorial ? h('div', { class: 'T-tut' }, h('b', {}, 'תורך'), h('span', {}, 'לחץ על כלי זוהר כדי להתחיל, ואז על היעד שלו'), h('button', { onclick: () => { P.skipTut = true; save(); render(); } }, 'דלג על ההדרכה')) : null,
-        (canDouble || (mine && g.phase === 'doubled')) ? h('div', { class: 'T-acts' },
-          canDouble ? h('button', { class: 'btn', onclick: act(() => { g.roll(me); sfx.dice(); }) }, 'הטל קוביות') : null,
-          canDouble ? h('button', { class: 'btn ghost', onclick: act(() => g.double(me)) }, `הכפל ×${g.cube.value * 2}`) : null,
+        (mine && g.phase === 'doubled') ? h('div', { class: 'T-acts' },
           mine && g.phase === 'doubled' ? [h('b', { class: 'T-q' }, `היריב מכפיל ל-${g.cube.value * 2}`), h('button', { class: 'btn', onclick: act(() => g.take(me)) }, 'קבל'), h('button', { class: 'btn red', onclick: act(() => g.drop(me)) }, 'ותר')] : null,
           null) : null,
         p && p.moves.length ? h('button', { class: 'T-undo', 'aria-label': 'בטל מהלך', onclick: () => { G.partial.delete(b); G.selected = null; sfx.pop(); render(); } }, LI('undo-2')) : null),
