@@ -192,7 +192,6 @@ label.f { display: flex; flex-direction: column; gap: 3px; font-size: .8rem; col
 #rotate { position: fixed; inset: 0; z-index: 90; display: none; place-items: center; text-align: center; padding: 24px; background: var(--baize-deep); }
 #rotate .ph { width: 70px; height: 110px; border: 4px solid var(--brass); border-radius: 14px; margin: 0 auto 18px; animation: rot 2.2s ease-in-out infinite; }
 @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
-@media (orientation: portrait) and (max-width: 760px) { body.on-table:not(.portrait-ok) #rotate { display: grid; } }
 @media (max-width: 900px) { .home { grid-template-columns: minmax(190px, 230px) minmax(0, 1fr); } .carousel { grid-auto-columns: minmax(180px, 42%); } }
 @media (max-height: 480px) {
   :root { --bar-h: 44px; } body { font-size: 14px; } .arena { min-height: 190px; } .brand span { display: none; }
@@ -397,6 +396,34 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .RK-id { min-width: 0; display: grid; } .RK-id b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .RK-id em { font-style: normal; color: #ffd23f; font-weight: 700; } .RK-id span { color: #cfc8ff; font-size: .75rem; }
 .RK-lv { display: grid; justify-items: center; line-height: 1.1; } .RK-lv b { font-size: 1.3rem; color: #ffd23f; } .RK-lv span { font-size: .68rem; color: #cfc8ff; }
 .RK-gap { text-align: center; color: #cfc8ff; letter-spacing: .3em; }
+/* ---- phone held upright: opponent / board / me / controls ---- */
+@media (orientation: portrait) {
+  body.on-table .T { grid-template-rows: auto minmax(0, 1fr) auto auto !important; grid-template-columns: auto 1fr auto; height: 100% !important; gap: 6px !important; align-content: stretch; padding-top: env(safe-area-inset-top, 0px); }
+  body.on-table .T-top, body.on-table .T-mid { display: contents; }
+  body.on-table .T-hud { grid-column: 1 / -1; background: linear-gradient(180deg, #1b2a52, #101a36); border: 1px solid #2c3f73; border-radius: 16px; padding: 6px 12px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+  body.on-table .T-hud.op { grid-row: 1; flex-direction: row; }
+  body.on-table .T-hud.me { grid-row: 3; }
+  body.on-table .T-top .T-av, body.on-table .T-av { width: 46px; height: 46px; margin: 0 !important; }
+  body.on-table .T-av .av { width: 100% !important; height: 100% !important; }
+  body.on-table .T-lvl { width: 20px; height: 20px; font-size: .7rem; bottom: -4px; }
+  body.on-table .T-hud { min-height: 56px; }
+  body.on-table .T-stripes { width: clamp(60px, 28vw, 160px); }
+  body.on-table .T-hud .T-id { flex: 1; }
+  body.on-table .T-hud.op .T-pip { flex-direction: row; }
+  body.on-table .T-hud.op .T-pip b { color: #ff7a93; }
+  body.on-table .T-board { grid-row: 2; grid-column: 1 / -1; min-height: 0; }
+  body.on-table .T-board > svg.board { width: 100%; height: 100%; max-width: 100%; max-height: 100%; aspect-ratio: auto; }
+  body.on-table .T-left { grid-row: 4; grid-column: 1; flex-direction: row; }
+  body.on-table .T-pot { grid-row: 4; grid-column: 2; justify-self: center; border-radius: 14px; border-top: 1px solid #2c3f73; padding: 3px 14px; }
+  body.on-table .T-right { grid-row: 4; grid-column: 3; flex-direction: row; flex-wrap: nowrap; gap: 8px; }
+  body.on-table .T-rb { width: 44px; height: 44px; }
+  body.on-table .T-mini { display: none; }
+  body.on-table .T { position: relative; }
+  body.on-table .T-emotes { position: absolute; left: 8px; bottom: 62px; grid-template-columns: repeat(3, 1fr); background: rgba(8,12,30,.9); padding: 6px; border-radius: 14px; z-index: 6; }
+  body.on-table .T-undo { top: auto; bottom: 14px; left: 50%; }
+  body.on-table .T-acts { bottom: 22%; }
+  body.on-table .T-pot > b, body.on-table .T-pot { font-size: 1rem; }
+}
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
@@ -1360,7 +1387,7 @@ const FX_DT = 1 / 120;
 const FX = { state: 'IDLE', parts: [], trauma: 0, t: 0, acc: 0, last: 0, raf: 0, cv: null, cx: null, stopUntil: 0, paused: [] };
 const rnd = (a, b) => a + Math.random() * (b - a);
 const fxBoard = () => document.querySelector('.T-board > svg.board');
-function fxAt(bx, by, fn) { const m = fxBoard()?.getScreenCTM(); if (!m) return; const p = new DOMPoint(bx, by).matrixTransform(m); fn(p.x, p.y, m.a); }
+function fxAt(bx, by, fn) { const b = fxBoard(); const m = (b?.querySelector('g.bd') || b)?.getScreenCTM(); if (!m) return; const p = new DOMPoint(bx, by).matrixTransform(m); fn(p.x, p.y, Math.hypot(m.a, m.b)); }
 function fxCanvas() {
   if (!FX.cv) { FX.cv = h('canvas', { id: 'fx', 'aria-hidden': 'true' }); document.body.append(FX.cv); FX.cx = FX.cv.getContext('2d'); }
   const d = devicePixelRatio || 1; const W = Math.round(innerWidth * d); const H = Math.round(innerHeight * d);
@@ -2128,6 +2155,7 @@ function onPoint(g, b, idx) {
 // =====================================================================
 // TABLE
 // =====================================================================
+const portraitMQ = matchMedia('(orientation: portrait)');
 const BW = 780; const BH = 540; const COLW = 54; const BARW = 42; const PAD = 22; const OFFW = 50; const CR = 24.5;
 const colX = (c) => PAD + c * COLW + (c >= 6 ? BARW : 0);
 const pos = (i) => (i <= 11 ? { col: 11 - i, top: false } : { col: i - 12, top: true });
@@ -2174,7 +2202,10 @@ function drawBoard(g, b, mini = false) {
   const dests = new Set(sel != null ? moves.filter((m) => m.from === sel).map((m) => m.to) : []);
   const last = G.last.get(b); const lastPts = new Set();
   if (last && !p) for (const m of last.moves) { if (m.from !== BAR) lastPts.add(toOwn(me, toAbs(last.color, m.from))); if (m.to !== OFF) lastPts.add(toOwn(me, toAbs(last.color, m.to))); }
-  const svg = S('svg', { class: 'board', viewBox: `0 0 ${BW + OFFW} ${BH}`, role: mini ? 'img' : 'group', 'aria-label': `לוח ${b + 1}` });
+  const V = !mini && portraitMQ.matches; // phone held upright: draw the board vertically (tray at the bottom)
+  const outer = S('svg', { class: 'board' + (V ? ' vert' : ''), viewBox: V ? `0 0 ${BH} ${BW + OFFW}` : `0 0 ${BW + OFFW} ${BH}`, role: mini ? 'img' : 'group', 'aria-label': `לוח ${b + 1}` });
+  const svg = V ? S('g', { class: 'bd', transform: `translate(${BH} 0) rotate(90)` }) : outer; if (V) outer.append(svg);
+  const label = (a, t) => S('text', V ? { ...a, transform: `rotate(-90 ${a.x} ${a.y})` } : a, t); // keep digits upright
   const places = new Map(); const put = (key, el, x, y, c) => { if (!mini) { if (!places.has(key)) places.set(key, []); places.get(key).push({ el, x, y, c }); } };
   boardDefs(svg);
   if (!woodFill(svg, 'rect', { width: BW + OFFW, height: BH, rx: 18 }, 'texWalnut', '#7a3214', .85)) svg.append(S('rect', { width: BW + OFFW, height: BH, rx: 18, fill: 'url(#frame)' }), S('rect', { width: BW + OFFW, height: BH, rx: 18, fill: '#a0703a', filter: 'url(#grain)' }));
@@ -2193,7 +2224,7 @@ function drawBoard(g, b, mini = false) {
     for (let k = 0; k < n; k++) { const cy = top ? PAD + CR + 2 + k * stp : BH - PAD - CR - 2 - k * stp; put(i, checker(svg, x + COLW / 2, cy, c, srcs.has(i) && sel == null && k === n - 1), x + COLW / 2, cy, c); }
     if (dests.has(i)) { const k = Math.min(n, 4); svg.append(S('circle', { cx: x + COLW / 2, cy: top ? PAD + CR + 2 + k * 2 * CR : BH - PAD - CR - 2 - k * 2 * CR, r: 9, fill: 'var(--brass-hi)', class: 'dest' })); }
     if (!mini) {
-      svg.append(S('text', { x: x + COLW / 2, y: top ? 15 : BH - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'rgba(255,240,210,.55)' }, i + 1));
+      svg.append(label({ x: x + COLW / 2, y: top ? 15 : BH - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'rgba(255,240,210,.55)' }, i + 1));
       const hit = S('rect', { x, y: top ? PAD : BH / 2, width: COLW, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', tabindex: srcs.has(i) || dests.has(i) ? 0 : -1, role: 'button', 'aria-label': `נקודה ${i + 1}: ${nMe ? `${nMe} שלך` : nOp ? `${nOp} של היריב` : 'ריקה'}${srcs.has(i) ? ' · אפשר להזיז' : ''}${dests.has(i) ? ' · יעד' : ''}` });
       hit.addEventListener('click', () => onPoint(g, b, i));
       hit.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPoint(g, b, i); } });
@@ -2201,13 +2232,13 @@ function drawBoard(g, b, mini = false) {
     }
   }
   const bx = PAD + COLW * 6 + BARW / 2;
-  for (const [c, top] of [[op, true], [me, false]]) { const n = s.bar[c]; const lit = c === me && srcs.has(BAR); for (let k = 0; k < Math.min(n, 4); k++) { const cy = top ? BH / 2 - 36 - k * 34 : BH / 2 + 36 + k * 34; put('bar', checker(svg, bx, cy, c, lit && k === Math.min(n, 4) - 1, 19), bx, cy, c); } if (n > 4) svg.append(S('text', { x: bx, y: top ? BH / 2 - 12 : BH / 2 + 20, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 800 }, '×' + n)); }
+  for (const [c, top] of [[op, true], [me, false]]) { const n = s.bar[c]; const lit = c === me && srcs.has(BAR); for (let k = 0; k < Math.min(n, 4); k++) { const cy = top ? BH / 2 - 36 - k * 34 : BH / 2 + 36 + k * 34; put('bar', checker(svg, bx, cy, c, lit && k === Math.min(n, 4) - 1, 19), bx, cy, c); } if (n > 4) svg.append(label({ x: bx, y: top ? BH / 2 - 12 : BH / 2 + 20, 'text-anchor': 'middle', fill: '#fff', 'font-weight': 800 }, '×' + n)); }
   const ox = BW + 2; const tw = OFFW - 6;
   svg.append(S('rect', { x: ox, y: PAD, width: tw, height: BH - 2 * PAD, rx: 8, fill: dests.has(OFF) ? 'rgba(255,215,122,.35)' : 'rgba(0,0,0,.35)', stroke: dests.has(OFF) ? 'var(--brass-hi)' : 'none', 'stroke-width': 2.5 }));
   for (const [c, top] of [[op, true], [me, false]]) for (let k = 0; k < s.off[c]; k++) { const y = top ? PAD + 6 + k * 13 : BH - PAD - 16 - k * 13; const r = S('rect', { x: ox + 6, y, width: tw - 12, height: 10, rx: 3, fill: c === 'w' ? '#efe4c8' : '#2b2420', stroke: '#000', 'stroke-opacity': .4 }); svg.append(r); put('off', r, ox + tw / 2, y + 5, c); }
   if (!mini) {
-    for (const [c, top] of [[op, true], [me, false]]) { const y = top ? BH / 2 - 34 : BH / 2 + 8; svg.append(S('rect', { x: ox + 3, y, width: tw - 6, height: 26, rx: 5, fill: 'rgba(0,0,0,.55)', stroke: 'rgba(255,255,255,.15)' }), S('text', { x: ox + tw / 2, y: y + 18, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, fill: c === me ? '#9cc4ff' : '#ff9aaa' }, pipCount(s, c))); }
-    for (const hx of [colX(3), colX(9)]) svg.append(S('text', { x: hx, y: BH / 2 + 10, 'text-anchor': 'middle', 'font-size': 34, 'font-family': 'Secular One, sans-serif', fill: 'rgba(90,50,20,.13)' }, 'דאבל שש'));
+    for (const [c, top] of [[op, true], [me, false]]) { const y = top ? BH / 2 - 34 : BH / 2 + 8; svg.append(S('rect', { x: ox + 3, y, width: tw - 6, height: 26, rx: 5, fill: 'rgba(0,0,0,.55)', stroke: 'rgba(255,255,255,.15)' }), label({ x: ox + tw / 2, y: y + 18, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 800, fill: c === me ? '#9cc4ff' : '#ff9aaa' }, pipCount(s, c))); }
+    for (const hx of [colX(3), colX(9)]) svg.append(label({ x: hx, y: BH / 2 + 10, 'text-anchor': 'middle', 'font-size': 34, 'font-family': 'Secular One, sans-serif', fill: 'rgba(90,50,20,.13)' }, 'דאבל שש'));
     if (g.dice && g.phase === 'move') {
       const mineTurn = seatOf(g.turn, b) === 'A'; const cx = mineTurn ? colX(9) : colX(3); const key = `${b}:${g.rollIndex}`; const fresh = !G.rolled.has(key); if (fresh) G.rolled.add(key);
       const dd = g.dice[0] === g.dice[1] ? [g.dice[0], g.dice[0], g.dice[0], g.dice[0]] : g.dice;
@@ -2216,7 +2247,7 @@ function drawBoard(g, b, mini = false) {
       const skin = mineTurn ? 'red' : undefined; const seed = hashStr(`${b}:${g.rollIndex}:${g.dice.join('')}`);
       dd.forEach((v, k) => { let used = false; if (rem) { const j = rem.indexOf(v); if (j >= 0) rem.splice(j, 1); else used = true; }
         const sz = dd.length > 2 ? 32 : 38; const x = cx - (dd.length * (sz + 14)) / 2 + k * (sz + 14); const y = BH / 2 - sz / 2 + (((seed >> (k * 3)) & 7) - 3.5) * 3;
-        const rot = (((seed >> (k * 5 + 2)) & 31) - 15) * 1.6; const gg = S('g', { class: 'sdie', opacity: used ? .3 : 1, filter: 'url(#chkShadow)' });
+        const rot = (((seed >> (k * 5 + 2)) & 31) - 15) * 1.6 - (V ? 90 : 0); const gg = S('g', { class: 'sdie', opacity: used ? .3 : 1, filter: 'url(#chkShadow)' });
         const gr = S('g', { transform: `rotate(${rot} ${x + sz / 2} ${y + sz / 2})` });
         const die = dieSVG(v, '', skin); die.setAttribute('x', x); die.setAttribute('y', y); die.setAttribute('width', sz); die.setAttribute('height', sz); gr.append(die); gg.append(gr); svg.append(gg);
         els.push({ g: gg, die, skin }); tg.push({ x: x + sz / 2, y: y + sz / 2, sz }); });
@@ -2229,13 +2260,14 @@ function drawBoard(g, b, mini = false) {
     const r = S('rect', { x, y: BH / 2, width: w, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', role: 'button', tabindex: (idx === BAR ? srcs.has(BAR) : dests.has(OFF)) ? 0 : -1, 'aria-label': idx === BAR ? 'בר' : 'הוצאה' });
     r.addEventListener('click', () => onPoint(g, b, idx)); svg.append(r);
   }
-  if (!mini) requestAnimationFrame(() => animateDiff(b, places, svg));
+  if (!mini) requestAnimationFrame(() => animateDiff(b, places, outer));
   const lastLog = g.log?.[g.log.length - 1];
   if (!mini && lastLog?.t === 'pass') { const k = `${b}:${g.log.length}`; if (!G.passShown?.has(k)) { (G.passShown ??= new Set()).add(k); setTimeout(() => banner('אין מהלך אפשרי', null, 'plain'), 650); } }
-  return svg;
+  return outer;
 }
 // ---------- physical movement: diff the previous drawing and slide what moved ----------
 const ANIM = { prev: new Map(), screen: null, fly: [] };
+portraitMQ.addEventListener?.('change', () => { ANIM.prev.clear(); ANIM.fly = []; if (st.screen === 'table') render(); });
 const MOVE_KF = (dx, dy) => [
   { transform: `translate(${dx}px, ${dy}px) scale(1)` },
   { transform: `translate(${dx * .5}px, ${dy * .5 - 30}px) scale(1.18)`, offset: .5 },
