@@ -443,7 +443,7 @@ svg.board .mv { transform-box: fill-box; transform-origin: center; }
 .T-clockw svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .T-clockw .trk { fill: rgba(8,12,30,.78); stroke: rgba(255,255,255,.1); stroke-width: 7; } .T-clockw .arc { fill: none; stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset .2s linear, stroke .3s; }
 .T-clockw b { position: relative; font-size: 1.35rem; font-weight: 900; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; margin-top: -6px; }
-.T-clockw small { position: absolute; bottom: 7px; font-size: .55rem; font-weight: 700; color: #b9c6ee; white-space: nowrap; }
+.T-clockw small { position: absolute; bottom: 6px; font-size: .66rem; font-weight: 700; color: #b9c6ee; white-space: nowrap; }
 .T-clockw.op { width: 48px; height: 48px; opacity: .8; } .T-clockw.op b { font-size: 1.15rem; } .T-clockw.op small { bottom: 6px; }
 .T-clockw.warn b { color: #ffd23f; } .T-clockw.crit b { color: #ff6b6b; } .T-clockw.crit { animation: clkPulse .5s ease-in-out infinite alternate; }
 @keyframes clkPulse { to { transform: scale(1.08); } }
@@ -466,6 +466,7 @@ svg.board .offglow { animation: ghostPulse 1.1s ease-in-out infinite; }
   body.on-table .T-left { flex-direction: row; gap: 8px; } body.on-table .T-x2 { margin-top: 0; } body.on-table .T-clockw.act { width: 68px; height: 68px; } }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
+.fx-flash.soft { opacity: .25; animation-duration: 1.2s; }
 .fx-flash { position: fixed; inset: 0; pointer-events: none; z-index: 64; background: radial-gradient(circle at 50% 50%, var(--c), transparent 72%); animation: fxflash .6s ease-out forwards; }
 @keyframes fxflash { from { opacity: 1; } to { opacity: 0; } }
 .R-fire { width: 1.1em; height: 1.1em; vertical-align: -.2em; fill: #ff9a3c; }
@@ -1451,6 +1452,7 @@ function fxCanvas() {
 function fxKick() { if (FX.raf) return; if (FX.state === 'IDLE') FX.state = 'RUNNING'; FX.last = performance.now(); FX.raf = requestAnimationFrame(fxLoop); }
 function fxLoop(now) {
   let dt = Math.min(.05, (now - FX.last) / 1000); FX.last = now;
+  const realDt = dt; FX.trauma = Math.max(0, FX.trauma - realDt * 1.7); FX.t += realDt;
   if (FX.state === 'HITSTOP') { if (now < FX.stopUntil) dt = 0; else { FX.state = 'RUNNING'; FX.paused.forEach((a) => { try { a.play(); } catch { /* gone */ } }); FX.paused = []; } }
   FX.acc += dt;
   while (FX.acc >= FX_DT) { fxUpdate(FX_DT); FX.acc -= FX_DT; }
@@ -1459,7 +1461,6 @@ function fxLoop(now) {
   else { FX.raf = 0; FX.state = 'IDLE'; const svg = fxBoard(); if (svg) { svg.style.translate = ''; svg.style.rotate = ''; } FX.cx?.clearRect(0, 0, innerWidth, innerHeight); }
 }
 function fxUpdate(dt) {
-  FX.t += dt; FX.trauma = Math.max(0, FX.trauma - dt * 1.7);
   for (const p of FX.parts) { const k = Math.pow(p.drag, dt); p.vx *= k; p.vy *= k; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; p.life -= dt; }
   FX.parts = FX.parts.filter((p) => p.life > 0);
   diceUpdate(dt);
@@ -1485,9 +1486,21 @@ function burst(x, y, n, o) {
   }
   fxKick();
 }
-function shake(tr) { if (reduced) return; FX.trauma = Math.min(1, FX.trauma + tr); fxKick(); }
-function hitstop(ms) { if (reduced) return; FX.state = 'HITSTOP'; FX.stopUntil = performance.now() + ms; FX.paused = document.getAnimations().filter((a) => a.playState === 'running'); FX.paused.forEach((a) => a.pause()); fxKick(); }
-function flash(color) { if (reduced) return; const el = h('div', { class: 'fx-flash', style: `--c:${color}` }); document.body.append(el); setTimeout(() => el.remove(), 700); }
+function shake(tr) { if (reduced || P.fxShake === false) return; FX.trauma = Math.min(1, FX.trauma + tr); fxKick(); }
+function hitstop(ms) {
+  if (reduced || P.fxShake === false) return;
+  FX.stopUntil = Math.max(FX.stopUntil, performance.now() + Math.min(ms, 150)); // overlapping stops extend one freeze (capped), never stack
+  FX.state = 'HITSTOP';
+  for (const a of document.getAnimations()) if (a.playState === 'running') { a.pause(); FX.paused.push(a); } // keep what an earlier stop paused
+  fxKick();
+}
+const flashTimes = [];
+function flash(color) {
+  if (reduced) return; const now = performance.now(); while (flashTimes.length && now - flashTimes[0] > 1000) flashTimes.shift();
+  if (flashTimes.length >= 3) return; flashTimes.push(now);
+  const soft = P.fxFlash === false; // reduce flashing: a faint tint instead of a bright flash
+  const el = h('div', { class: 'fx-flash' + (soft ? ' soft' : ''), style: `--c:${color}` }); document.body.append(el); setTimeout(() => el.remove(), 700);
+}
 const GOLD = ['#ffd23f', '#fff1a8', '#ffb020', '#ffe680'];
 const JUICE = {
   land(x, y, hgt) { fxAt(x, y, (sx, sy, k) => burst(sx, sy + 14 * k, 9, { kind: 'dust', v0: 50, v1: 140, a0: Math.PI * .85, a1: Math.PI * 2.15, g: -30, drag: .02, s0: 2 + 3 * k, s1: 3 + 6 * k, l0: .28, l1: .5, alpha: .45, colors: ['#fff4dc', '#f1dcb2'] })); sfx.tock(hgt); },
@@ -1857,6 +1870,8 @@ function viewMe() {
       ONLINE ? row(LI('lock'), 'אבטחת חשבון', NET.me?.hasPassword ? 'יש סיסמה · החלפה' : 'אין סיסמה · מומלץ להגדיר', showPasswordDialog) : null,
       row(LI('scale'), 'למה זה חוקי', 'החוק, הסטטיסטיקה וניסוי חי', () => go('guide', { guideStep: 0 })),
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
+      row(LI('zap'), 'רעידות ועצירות פגיעה', P.fxShake === false ? 'כבוי' : 'פועל', () => { P.fxShake = P.fxShake === false; save(); render(); }),
+      row(LI('zap'), 'הבהובים', P.fxFlash === false ? 'מופחת' : 'רגיל', () => { P.fxFlash = P.fxFlash === false; save(); render(); }),
       row(LI('zap'), 'מהלך כפוי אוטומטי', P.autoForced === false ? 'כבוי' : 'פועל · כשיש רק אפשרות אחת', () => { P.autoForced = P.autoForced === false; save(); render(); }),
       row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? 'פועל' : 'כבוי', () => { audio.on = !audio.on; store.set('sound', audio.on); render(); }),
       null),
@@ -2315,7 +2330,8 @@ function drawBoard(g, b, mini = false) {
     for (let k = 0; k < n; k++) { const cy = top ? PAD + CR + 2 + k * stp : BH - PAD - CR - 2 - k * stp; put(i, checker(svg, x + COLW / 2, cy, c, srcs.has(i) && sel == null && k === n - 1), x + COLW / 2, cy, c); }
     if (n > 5) { const ty = top ? PAD + CR + 2 + (n - 1) * stp : BH - PAD - CR - 2 - (n - 1) * stp; svg.append(label({ x: x + COLW / 2, y: ty + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 900, fill: c === 'w' ? '#3a3a40' : '#f4f4f6', 'pointer-events': 'none' }, n)); }
     if (dests.has(i)) { const hit = nOp === 1; const k = hit ? 0 : Math.min(n, 4); const cy = top ? PAD + CR + 2 + k * 2 * CR : BH - PAD - CR - 2 - k * 2 * CR; const gx = x + COLW / 2;
-      svg.append(S('circle', { cx: gx, cy, r: CR * .92, fill: me === 'w' ? 'rgba(255,255,255,.38)' : 'rgba(20,20,26,.45)', stroke: hit ? '#ff6b6b' : 'var(--brass-hi)', 'stroke-width': 3, 'stroke-dasharray': '6 5', class: 'dest ghost' })); }
+      svg.append(S('circle', { cx: gx, cy, r: CR * .92, fill: me === 'w' ? 'rgba(255,255,255,.38)' : 'rgba(20,20,26,.45)', stroke: hit ? '#ff6b6b' : 'var(--brass-hi)', 'stroke-width': 3, 'stroke-dasharray': '6 5', class: 'dest ghost' }));
+      if (hit) svg.append(S('path', { d: `M ${gx - 8} ${cy - 8} L ${gx + 8} ${cy + 8} M ${gx + 8} ${cy - 8} L ${gx - 8} ${cy + 8}`, stroke: '#ff6b6b', 'stroke-width': 4, 'stroke-linecap': 'round', 'pointer-events': 'none' })); }
     if (!mini) {
       svg.append(label({ x: x + COLW / 2, y: top ? 15 : BH - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'rgba(255,240,210,.55)' }, i + 1));
       const hit = S('rect', { x, y: top ? PAD : BH / 2, width: COLW, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', tabindex: srcs.has(i) || dests.has(i) ? 0 : -1, role: 'button', 'aria-label': `נקודה ${i + 1}: ${nMe ? `${nMe} שלך` : nOp ? `${nOp} של היריב` : 'ריקה'}${srcs.has(i) ? ' · אפשר להזיז' : ''}${dests.has(i) ? ' · יעד' : ''}` });
