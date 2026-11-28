@@ -9,14 +9,6 @@
       "computedHash": "9cc7466f3e608710f6d6c56337f9ace788fb7569038c4dc26c8b30b2200c511d",
       "installMode": "copy"
     },
-    "card-game": {
-      "source": "gamedev-skills/awesome-gamedev-agent-skills",
-      "commit": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-      "sourceType": "github",
-      "skillPath": "skills/genres/card-game/SKILL.md",
-      "computedHash": "9de67b390fb28839eb24c92aed311836e9ec45c0cd07df45f1fe9568b5429421",
-      "installMode": "copy"
-    },
     "create-game-assets": {
       "source": "gamedev-skills/awesome-gamedev-agent-skills",
       "commit": "c6ca6c41c839b68319ffc08430b99ab768debc32",
@@ -63,14 +55,6 @@
       "sourceType": "github",
       "skillPath": "skills/disciplines/performance-optimization/SKILL.md",
       "computedHash": "a73d59038c278242bef4e1d80c9b1657ac472de3d68db88164e93d5c00f80197",
-      "installMode": "copy"
-    },
-    "prototype-fast": {
-      "source": "gamedev-skills/awesome-gamedev-agent-skills",
-      "commit": "c6ca6c41c839b68319ffc08430b99ab768debc32",
-      "sourceType": "github",
-      "skillPath": "skills/workflows/prototype-fast/SKILL.md",
-      "computedHash": "c1ccc257ef0f9b1a3c84d7cee01965fcbe51ecc338c0bb3ef20299888aff57ce",
       "installMode": "copy"
     },
     "router": {
