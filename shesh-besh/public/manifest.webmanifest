@@ -1,0 +1,18 @@
+{
+  "name": "דאבל שש",
+  "short_name": "דאבל שש",
+  "description": "שש בש של מיומנות: מועדונים, טורנירים ומשחק מול חברים",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#170f4a",
+  "theme_color": "#1b1250",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

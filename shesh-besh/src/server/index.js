@@ -10,6 +10,7 @@ import { Store, PgStore } from './store.js';
 import { App, TERMS_VERSION, TOURNAMENT_TYPES } from './app.js';
 import { realMoneyConfig } from './realmoney.js';
 import { SocialAuth, PROVIDERS } from './auth.js';
+import { Ops } from './ops.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PORT = Number(process.env.PORT || 3000);
@@ -23,9 +24,13 @@ store.data.config ??= { salt: crypto.randomBytes(16).toString('hex') };
 const cashCfg = realMoneyConfig(process.env); // throws if REAL_MONEY=1 without LEGAL_APPROVAL_REF
 const app = new App(store, { salt: store.data.config.salt, cashCfg, requirePassword: process.env.REQUIRE_PASSWORD !== '0' });
 const social = new SocialAuth(process.env);
+const ops = new Ops(store);
+// Crashes are recorded before the process dies, so they show up in the admin page after the restart.
+process.on('unhandledRejection', (e) => { console.error('unhandledRejection', e); ops.error({ where: 'server', msg: e?.message || String(e), stack: e?.stack }); });
+process.on('uncaughtException', async (e) => { console.error('uncaughtException', e); ops.error({ where: 'server', msg: e?.message || String(e), stack: e?.stack }); try { await store.flush(); } finally { process.exit(1); } });
 if (cashCfg.enabled) console.log(`REAL MONEY ON · legal ref: ${cashCfg.legalRef} · provider: ${app.cash.provider.name}`);
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml' };
+const MIME = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.svg': 'image/svg+xml' };
 const STATIC = [
   ['/engine/', path.join(root, 'src', 'engine')],
   ['/docs/', path.join(root, 'docs')],
@@ -37,6 +42,14 @@ function baseUrl(req) {
   if (env) return env.replace(/\/+$/, '');
   const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
   return `${proto}://${req.headers.host}`;
+}
+function readJson(req, max = 8_000) {
+  return new Promise((resolve) => {
+    let buf = ''; let big = false;
+    req.on('data', (c) => { buf += c; if (buf.length > max) { big = true; req.destroy(); } });
+    req.on('end', () => { if (big) return resolve(null); try { resolve(JSON.parse(buf)); } catch { resolve(null); } });
+    req.on('error', () => resolve(null));
+  });
 }
 function readForm(req) {
   return new Promise((resolve) => {
@@ -79,6 +92,12 @@ const server = http.createServer((req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/health') return json(res, 200, { ok: true, terms: TERMS_VERSION });
+    if (p === '/api/client-error' && req.method === 'POST') {
+      const ip = (req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || '').trim();
+      if (ops.limited('ce:' + ip, 20, 60_000)) return json(res, 429, { ok: false });
+      readJson(req).then((b) => { if (b) ops.error({ where: 'browser', msg: b.msg, stack: b.stack, src: b.src, line: b.line, ua: req.headers['user-agent'], build: b.build, user: b.user }); json(res, 200, { ok: true }); });
+      return;
+    }
     if (p === '/api/config') return json(res, 200, { termsVersion: TERMS_VERSION, tournamentTypes: TOURNAMENT_TYPES, realMoney: cashCfg.enabled, paymentProvider: app.cash.provider.name, auth: social.enabled() });
     if (p === '/api/leaderboard') return json(res, 200, app.leaderboard());
     if (p === '/api/evidence') return json(res, 200, app.evidence());
@@ -121,6 +140,14 @@ const server = http.createServer((req, res) => {
         return json(res, 200, v);
       }
       if (p === '/admin/vouchers') return json(res, 200, app.cash.listVouchers());
+      if (p === '/admin/errors') return json(res, 200, store.data.errlog.slice().reverse());
+      if (p === '/admin/tickets') return json(res, 200, store.data.tickets.slice().reverse());
+      if (req.method === 'POST' && p === '/admin/ticket') { try { return json(res, 200, ops.closeTicket(url.searchParams.get('id'))); } catch (e) { return json(res, 404, { error: e.message }); } }
+      if (p === '/admin/backup') {
+        // Full snapshot (includes password hashes and KYC data): keep the file somewhere private.
+        res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-store', 'content-disposition': `attachment; filename="double-six-backup-${new Date().toISOString().slice(0, 10)}.json"` });
+        return res.end(JSON.stringify(store.data));
+      }
       if (req.method === 'POST' && p === '/admin/recover') {
         try { const code = app.adminRecover(url.searchParams.get('user')); return json(res, 200, { link: `${baseUrl(req)}/#login=${code}`, validMinutes: 15 }); } catch (e) { return json(res, 404, { error: e.message }); }
       }
@@ -159,19 +186,21 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(raw); } catch { return send({ t: 'error', msg: 'bad json' }); }
     try {
       if (msg.t === 'register') {
-        const { user: u, token } = app.register({ ...msg, ip });
-        user = u; curToken = token;
-        app.attach(user.id, send);
-        send({ t: 'welcome', token, isNew: true, user: app.publicUser(user) });
+        app.registerAsync({ ...msg, identity: undefined, ip }).then(({ user: u, token }) => {
+          user = u; curToken = token;
+          app.attach(user.id, send);
+          send({ t: 'welcome', token, isNew: true, user: app.publicUser(user) });
+        }).catch((e) => send({ t: 'error', msg: e.message }));
         return;
       }
       if (msg.t === 'login' || msg.t === 'loginCode' || msg.t === 'socialRegister') {
-        const r = msg.t === 'login' ? app.login({ ...msg, ip }) : msg.t === 'loginCode' ? app.loginWithCode(msg.code) : app.socialRegister({ ...msg, ip });
-        user = r.user; curToken = r.token;
-        if (ip) user.ipHash = app.hashIp(ip);
-        app.attach(user.id, send);
-        send({ t: 'welcome', token: r.token, isNew: msg.t === 'socialRegister', gift: user._gift || null, user: app.publicUser(user) });
-        user._gift = null;
+        Promise.resolve().then(() => (msg.t === 'login' ? app.login({ ...msg, ip }) : msg.t === 'loginCode' ? app.loginWithCode(msg.code) : app.socialRegister({ ...msg, ip }))).then((r) => {
+          user = r.user; curToken = r.token;
+          if (ip) user.ipHash = app.hashIp(ip);
+          app.attach(user.id, send);
+          send({ t: 'welcome', token: r.token, isNew: msg.t === 'socialRegister', gift: user._gift || null, user: app.publicUser(user) });
+          user._gift = null;
+        }).catch((e) => send({ t: 'error', msg: e.message }));
         return;
       }
       if (msg.t === 'auth') {
@@ -185,8 +214,9 @@ wss.on('connection', (ws, req) => {
       if (!user) return send({ t: 'error', msg: 'יש להתחבר' });
       switch (msg.t) {
         case 'me': return send(meMsg());
+        case 'support': { if (ops.limited('t:' + user.id, 5, 3_600_000)) throw new Error('שלחת כבר כמה פניות בשעה האחרונה. נחזור אליך'); ops.ticket(user, msg); return send({ t: 'notice', msg: 'הפנייה התקבלה. תודה!' }); }
         case 'refill': { const n = app.refill(user); send(meMsg()); return send({ t: 'notice', msg: `+${n} מטבעות · מילוי חינם` }); }
-        case 'setPassword': app.setPassword(user, { ...msg, token: curToken }); send(meMsg()); return send({ t: 'notice', msg: 'הסיסמה עודכנה' });
+        case 'setPassword': app.setPassword(user, { ...msg, token: curToken }).then(() => { send(meMsg()); send({ t: 'notice', msg: 'הסיסמה עודכנה' }); }).catch((e) => send({ t: 'error', msg: e.message })); return;
         case 'bot': app.playBot(user, msg); return;
         case 'queue': return send({ t: 'queued', ...app.queue(user, msg) });
         case 'cancelQueue': app.cancelQueue(user.id); return send({ t: 'queued', matched: false, cancelled: true });

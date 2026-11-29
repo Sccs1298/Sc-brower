@@ -23,7 +23,9 @@ for (const n of LUCIDE_NAMES) {
   const svg = fs.readFileSync(path.join(root, 'node_modules/lucide-static/icons', n + '.svg'), 'utf8');
   LUCIDE[n] = svg.replace(/^[\s\S]*?<svg[^>]*>/, '').replace(/<\/svg>\s*$/, '').trim();
 }
-const assets = `const TEX = ${JSON.stringify(TEX)};\nconst AVATARS = ${AVATARS};\nconst LUCIDE = ${JSON.stringify(LUCIDE)};`;
+let rev = ''; try { rev = (await import('node:child_process')).execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* no git */ }
+const BUILD = `${new Date().toISOString().slice(0, 16)}${rev ? '-' + rev : ''}`;
+const assets = `const BUILD = ${JSON.stringify(BUILD)};\nconst TEX = ${JSON.stringify(TEX)};\nconst AVATARS = ${AVATARS};\nconst LUCIDE = ${JSON.stringify(LUCIDE)};`;
 const body = tpl.replace('/*ENGINE*/', () => engine).replace('/*ICONSDATA*/', () => `const ICONS = ${icons};\n${assets}`);
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/play-artifact.html'), body);

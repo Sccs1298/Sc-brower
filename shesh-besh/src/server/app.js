@@ -7,7 +7,7 @@ import { FairPlay } from './anticheat.js';
 import { updateElo, START_RATING } from './rating.js';
 import { LEVELS } from '../engine/bot.js';
 import { CashService, realMoneyConfig, isSkillFormat, ILS } from './realmoney.js';
-import { hashPassword, verifyPassword, passwordProblem } from './auth.js';
+import { hashPassword, hashPasswordAsync, verifyPasswordAsync, passwordProblem } from './auth.js';
 
 export const TERMS_VERSION = '2026-11-beta-1';
 // Real money is OFF unless REAL_MONEY=1 and LEGAL_APPROVAL_REF are set (see realmoney.js).
@@ -98,15 +98,24 @@ export class App {
   // ---------- users ----------
   hashIp(ip) { return crypto.createHash('sha256').update(this.salt + ip).digest('hex').slice(0, 16); }
 
-  register({ name, birthDate, acceptTerms, ip, password, identity }) {
-    if (!identity) {
+  register({ name, birthDate, acceptTerms, ip, password, passwordHash, identity }) {
+    if (!identity && !passwordHash) {
       if (password != null && password !== '') { const bad = passwordProblem(password, name); if (bad) throw new Error(bad); }
       else if (this.requirePassword) throw new Error('יש לבחור סיסמה');
     }
-    return this._createUser({ name, birthDate, acceptTerms, ip, password: identity ? null : password, identity });
+    return this._createUser({ name, birthDate, acceptTerms, ip, password: identity ? null : password, passwordHash: identity ? null : passwordHash, identity });
   }
 
-  _createUser({ name, birthDate, acceptTerms, ip, password, identity }) {
+  /** Server path: check the policy, hash off the event loop, then create the account. */
+  async registerAsync(msg) {
+    if (msg.password != null && msg.password !== '' && !msg.identity) {
+      const bad = passwordProblem(msg.password, msg.name); if (bad) throw new Error(bad);
+      return this.register({ ...msg, password: null, passwordHash: await hashPasswordAsync(msg.password) });
+    }
+    return this.register(msg);
+  }
+
+  _createUser({ name, birthDate, acceptTerms, ip, password, passwordHash, identity }) {
     name = String(name || '').trim().slice(0, 20);
     if (name.length < 2) throw new Error('כינוי חייב להכיל לפחות 2 תווים');
     if (!/^[\p{L}\p{N} _.-]+$/u.test(name)) throw new Error('כינוי מכיל תווים לא חוקיים');
@@ -124,7 +133,7 @@ export class App {
       limits: { dailyEntry: null, sessionReminderMin: 60, selfExcludedUntil: null },
       lastGrant: new Date().toISOString(), trophies: 0,
     };
-    if (password) user.pw = hashPassword(password);
+    if (passwordHash) user.pw = passwordHash; else if (password) user.pw = hashPassword(password);
     if (identity) user.identities = [{ provider: identity.provider, sub: identity.sub, email: identity.email || null }];
     this.store.data.users[id] = user;
     this.ledger.grant(id, SIGNUP_GRANT, 'signup');
@@ -158,11 +167,11 @@ export class App {
   _failsOver(key, limit) { const now = Date.now(); const a = (this.loginFails.get(key) || []).filter((t) => now - t < 15 * 60_000); this.loginFails.set(key, a); return a.length >= limit; }
   _fail(key) { this.loginFails.set(key, [...(this.loginFails.get(key) || []), Date.now()]); }
 
-  login({ name, password, ip }) {
+  async login({ name, password, ip }) {
     const nk = String(name || '').trim().toLowerCase().slice(0, 40); const ik = ip ? this.hashIp(ip) : 'noip';
     if (this._failsOver('n:' + nk, 8) || this._failsOver('i:' + ik, 30)) throw new Error('יותר מדי ניסיונות. נסה שוב בעוד כמה דקות');
     const u = Object.values(this.store.data.users).find((x) => x.name.toLowerCase() === nk);
-    const ok = verifyPassword(String(password ?? '').slice(0, 200), u?.pw);
+    const ok = await verifyPasswordAsync(String(password ?? '').slice(0, 200), u?.pw);
     if (!u || !ok) { this._fail('n:' + nk); this._fail('i:' + ik); this.store.audit('login_fail', { name: nk.slice(0, 20) }); throw new Error('כינוי או סיסמה שגויים'); }
     this.loginFails.delete('n:' + nk);
     const token = this._issueToken(u);
@@ -171,13 +180,13 @@ export class App {
   }
 
   /** Set or change the password. Changing it signs every other device out. */
-  setPassword(u, { current, password, token }) {
+  async setPassword(u, { current, password, token }) {
     const bad = passwordProblem(password, u.name); if (bad) throw new Error(bad);
     if (u.pw && !u.mustSetPassword) {
       if (this._failsOver('p:' + u.id, 8)) throw new Error('יותר מדי ניסיונות. נסה שוב בעוד כמה דקות');
-      if (!verifyPassword(String(current ?? '').slice(0, 200), u.pw)) { this._fail('p:' + u.id); throw new Error('הסיסמה הנוכחית שגויה'); }
+      if (!(await verifyPasswordAsync(String(current ?? '').slice(0, 200), u.pw))) { this._fail('p:' + u.id); throw new Error('הסיסמה הנוכחית שגויה'); }
     }
-    u.pw = hashPassword(password); delete u.mustSetPassword;
+    u.pw = await hashPasswordAsync(password); delete u.mustSetPassword;
     const keep = token ? this._th(token) : null;
     u.tokenHash = keep && u.tokenHash === keep ? keep : null;
     u.tokens = keep ? [keep] : [];

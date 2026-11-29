@@ -17,51 +17,51 @@ test('password policy', () => {
   assert.equal(passwordProblem('correct-horse-9', 'dana'), null);
 });
 
-test('register needs a password; login works; errors do not reveal which part was wrong', () => {
+test('register needs a password; login works; errors do not reveal which part was wrong', async () => {
   const app = mk();
   assert.throws(() => app.register({ name: 'dana', birthDate: '1990-01-01', acceptTerms: T }), /סיסמה/);
   assert.throws(() => reg(app, 'dana', '123'), /8 תווים/);
   const { user } = reg(app, 'Dana');
   assert.ok(user.pw && !JSON.stringify(user).includes('correct-horse'), 'only a hash is stored');
-  const ok = app.login({ name: 'dana', password: 'correct-horse-9' }); // case-insensitive nickname
+  const ok = await app.login({ name: 'dana', password: 'correct-horse-9' }); // case-insensitive nickname
   assert.equal(ok.user.id, user.id);
-  const e1 = (() => { try { app.login({ name: 'dana', password: 'nope-nope-1' }); } catch (e) { return e.message; } })();
-  const e2 = (() => { try { app.login({ name: 'ghost', password: 'nope-nope-1' }); } catch (e) { return e.message; } })();
+  const e1 = await app.login({ name: 'dana', password: 'nope-nope-1' }).catch((e) => e.message);
+  const e2 = await app.login({ name: 'ghost', password: 'nope-nope-1' }).catch((e) => e.message);
   assert.equal(e1, e2);
 });
 
-test('brute force is throttled even when the right password arrives later', () => {
+test('brute force is throttled even when the right password arrives later', async () => {
   const app = mk(); reg(app, 'lock');
-  for (let i = 0; i < 8; i++) assert.throws(() => app.login({ name: 'lock', password: 'wrong-pass-' + i, ip: '1.2.3.4' }), /שגויים/);
-  assert.throws(() => app.login({ name: 'lock', password: 'correct-horse-9', ip: '1.2.3.4' }), /יותר מדי/);
+  for (let i = 0; i < 8; i++) await assert.rejects(app.login({ name: 'lock', password: 'wrong-pass-' + i, ip: '1.2.3.4' }), /שגויים/);
+  await assert.rejects(app.login({ name: 'lock', password: 'correct-horse-9', ip: '1.2.3.4' }), /יותר מדי/);
 });
 
-test('each device has its own token; changing the password signs the others out', () => {
+test('each device has its own token; changing the password signs the others out', async () => {
   const app = mk(); const a = reg(app, 'multi');
-  const d2 = app.login({ name: 'multi', password: 'correct-horse-9' });
+  const d2 = await app.login({ name: 'multi', password: 'correct-horse-9' });
   assert.equal(app.auth(a.token).id, a.user.id);
   assert.equal(app.auth(d2.token).id, a.user.id);
-  assert.throws(() => app.setPassword(a.user, { current: 'wrong', password: 'brand-new-pass-1', token: a.token }), /הנוכחית/);
-  app.setPassword(a.user, { current: 'correct-horse-9', password: 'brand-new-pass-1', token: a.token });
+  await assert.rejects(app.setPassword(a.user, { current: 'wrong', password: 'brand-new-pass-1', token: a.token }), /הנוכחית/);
+  await app.setPassword(a.user, { current: 'correct-horse-9', password: 'brand-new-pass-1', token: a.token });
   assert.equal(app.auth(a.token).id, a.user.id);
   assert.throws(() => app.auth(d2.token), /נכשלה/);
-  assert.throws(() => app.login({ name: 'multi', password: 'correct-horse-9' }), /שגויים/);
-  app.login({ name: 'multi', password: 'brand-new-pass-1' });
+  await assert.rejects(app.login({ name: 'multi', password: 'correct-horse-9' }), /שגויים/);
+  await app.login({ name: 'multi', password: 'brand-new-pass-1' });
 });
 
-test('legacy account without a password can add one; admin recovery link works once and forces a new password', () => {
+test('legacy account without a password can add one; admin recovery link works once and forces a new password', async () => {
   const app = mk({ requirePassword: false });
   const legacy = app.register({ name: 'oldie', birthDate: '1980-01-01', acceptTerms: T });
   assert.equal(legacy.user.pw, undefined);
-  assert.throws(() => app.login({ name: 'oldie', password: 'whatever-1' }), /שגויים/);
-  app.setPassword(legacy.user, { password: 'first-pass-123', token: legacy.token });
+  await assert.rejects(app.login({ name: 'oldie', password: 'whatever-1' }), /שגויים/);
+  await app.setPassword(legacy.user, { password: 'first-pass-123', token: legacy.token });
   const code = app.adminRecover(legacy.user.id);
   const r = app.loginWithCode(code);
   assert.equal(r.user.mustSetPassword, true);
   assert.throws(() => app.loginWithCode(code), /פג תוקף/, 'single use');
-  app.setPassword(r.user, { password: 'after-recovery-1', token: r.token }); // no current needed
+  await app.setPassword(r.user, { password: 'after-recovery-1', token: r.token }); // no current needed
   assert.equal(r.user.mustSetPassword, undefined);
-  app.login({ name: 'oldie', password: 'after-recovery-1' });
+  await app.login({ name: 'oldie', password: 'after-recovery-1' });
 });
 
 // ---------- OAuth (provider endpoints mocked) ----------
@@ -124,4 +124,11 @@ test('social sign-in keeps the age and terms gate; second visit logs straight in
   const e2 = app.socialEntry(identity); assert.equal(e2.kind, 'login');
   assert.equal(app.loginWithCode(e2.code).user.id, user.id);
   assert.equal(app.publicUser(user).hasPassword, false);
+});
+
+test('server path hashes off the event loop and stores only the hash', async () => {
+  const app = mk(); const { user } = await app.registerAsync({ name: 'async1', birthDate: '1990-01-01', acceptTerms: T, password: 'async-pass-123' });
+  assert.ok(user.pw?.hash && !JSON.stringify(user).includes('async-pass-123'));
+  assert.equal((await app.login({ name: 'async1', password: 'async-pass-123' })).user.id, user.id);
+  await assert.rejects(app.registerAsync({ name: 'async2', birthDate: '1990-01-01', acceptTerms: T, password: 'short' }), /8 תווים/);
 });

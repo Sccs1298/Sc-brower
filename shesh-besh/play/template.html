@@ -1,5 +1,13 @@
 <title>דאבל שש</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
+<meta name="theme-color" content="#1b1250">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="דאבל שש">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Secular+One&family=Frank+Ruhl+Libre:wght@700;900&family=Rubik:wght@400;500;600;700;800&display=swap">
 <style>
@@ -1226,6 +1234,7 @@ function viewMe() {
       row(LI('coins'), 'מטבעות', `${fmt(P.coins)} · ${P.coins < 100 ? 'לחץ למילוי חינם' : 'מילוי חינם כשנגמר'}`, askRefill),
       row(LI('trophy'), 'טבלת דירוג', 'כל השחקנים לפי רמה', () => go('ranks')),
       ONLINE ? row(LI('lock'), 'אבטחת חשבון', NET.me?.hasPassword ? 'יש סיסמה · החלפה' : 'אין סיסמה · מומלץ להגדיר', showPasswordDialog) : null,
+      row(LI('badge-check'), 'דיווח על בעיה / צור קשר', 'נחזור אליך דרך המשחק', showSupportDialog),
       row(LI('scale'), 'למה זה חוקי', 'החוק, הסטטיסטיקה וניסוי חי', () => go('guide', { guideStep: 0 })),
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
       row(LI('zap'), 'רעידות ועצירות פגיעה', P.fxShake === false ? 'כבוי' : 'פועל', () => { P.fxShake = P.fxShake === false; save(); render(); }),
@@ -1235,6 +1244,7 @@ function viewMe() {
       null),
     ONLINE ? h('button', { class: 'L-logout', onclick: () => { if (confirm('להתנתק מהחשבון?')) logout(); } }, LI('log-out'), ' התנתק') : null,
     h('button', { class: 'L-refer', onclick: () => { const txt = `בוא לשחק איתי ${BRAND} – שש בש של מיומנות. הקוד שלי: ${CL.uid}`; try { navigator.clipboard.writeText(txt).then(() => toast('ההזמנה הועתקה'), () => toast(txt)); } catch { toast(txt); } } }, h('b', {}, 'הזמן חבר'), h('span', {}, 'שניכם מקבלים 300 מטבעות כשהוא משחק את המשחק הראשון')),
+    h('p', { class: 'L-note num' }, typeof BUILD !== 'undefined' ? 'גרסה ' + BUILD : ''),
     h('p', { class: 'L-note' }, 'אייקונים: game-icons.net (CC BY 3.0) · Lucide (ISC) · דמויות: DiceBear Avataaars (Pablo Stanley) · טקסטורות עץ: Poly Haven (CC0)'));
 }
 
@@ -2005,6 +2015,27 @@ function netConnect() {
   };
   ws.onmessage = (ev) => { try { onNet(JSON.parse(ev.data)); } catch (e) { console.error(e); } };
   ws.onclose = () => { if (ONLINE) { toast('החיבור לשרת נותק – מתחבר מחדש…'); NET.ws = null; setTimeout(netConnect, 2500); } };
+}
+
+// ---------- error reporting: browser errors go to our own server (admin page), max 5 per visit ----------
+const ERR = { sent: 0, last: '' };
+function reportError(msg, stack, src, line) {
+  ERR.last = String(msg || '').slice(0, 300);
+  if (ERR.sent >= 5 || !/^https?:$/.test(location.protocol)) return; ERR.sent++;
+  try { fetch('/api/client-error', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true, body: JSON.stringify({ msg: String(msg).slice(0, 300), stack: String(stack || '').slice(0, 1200), src, line, build: typeof BUILD !== 'undefined' ? BUILD : '', user: NET?.me?.name || '' }) }).catch(() => {}); } catch { /* offline */ }
+}
+window.addEventListener('error', (e) => reportError(e.message, e.error?.stack, (e.filename || '').split('/').pop(), e.lineno));
+window.addEventListener('unhandledrejection', (e) => reportError(e.reason?.message || String(e.reason), e.reason?.stack, 'promise', 0));
+
+/** In-app support: the player writes, the admin page shows it with the screen and build attached. */
+function showSupportDialog() {
+  if ($('#sup')) return;
+  document.body.append(h('div', { class: 'overlay', id: 'sup', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'sup-t' },
+    h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const t = e.target.elements.msg.value; if (!ONLINE) return toast('צריך חיבור לשרת כדי לשלוח'); netSend({ t: 'support', text: t, screen: st.screen, build: typeof BUILD !== 'undefined' ? BUILD : '', lastError: ERR.last }); $('#sup')?.remove(); } },
+      h('h2', { id: 'sup-t' }, 'דיווח על בעיה'),
+      h('p', { class: 'faint' }, 'מה קרה? אפשר לכתוב גם שאלה על משיכה, על חשבון או על המשחק. מצרפים אוטומטית את המסך והגרסה, בלי מידע אישי נוסף.'),
+      h('textarea', { name: 'msg', required: true, minlength: 3, maxlength: 2000, rows: 5, style: 'width:100%;font:inherit;border-radius:12px;padding:10px;background:rgba(0,0,0,.35);color:var(--ink);border:1.5px solid var(--panel-line)' }),
+      h('div', { class: 'acts', style: 'justify-content:center' }, h('button', { class: 'btn' }, 'שלח'), h('button', { type: 'button', class: 'btn ghost', onclick: () => $('#sup')?.remove() }, 'ביטול')))));
 }
 
 const SOC = {

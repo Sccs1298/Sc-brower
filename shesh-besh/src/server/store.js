@@ -60,9 +60,17 @@ export class PgStore extends Store {
 
   async flush() {
     if (!this.pool) return;
+    const json = JSON.stringify(this.data);
     await this.pool.query(
       "INSERT INTO app_state (id, data, updated_at) VALUES ('main', $1, now()) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()",
-      [JSON.stringify(this.data)],
+      [json],
     );
+    // One snapshot per day in the same table (rows 'backup-YYYY-MM-DD'); the last 7 are kept.
+    const day = new Date().toISOString().slice(0, 10);
+    if (this._snapDay !== day) {
+      this._snapDay = day;
+      await this.pool.query("INSERT INTO app_state (id, data, updated_at) VALUES ($1, $2, now()) ON CONFLICT (id) DO NOTHING", ['backup-' + day, json]);
+      await this.pool.query("DELETE FROM app_state WHERE id LIKE 'backup-%' AND id < $1", ['backup-' + new Date(Date.now() - 7 * 86400_000).toISOString().slice(0, 10)]);
+    }
   }
 }

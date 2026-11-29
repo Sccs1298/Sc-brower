@@ -6,6 +6,8 @@
 //   APPLE_CLIENT_ID (Services ID), APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY (.p8 contents)
 // Redirect URI for each provider:  <PUBLIC_URL>/auth/<google|facebook|apple>/callback
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
+const scryptAsync = promisify(crypto.scrypt);
 
 const b64u = (x) => Buffer.from(x).toString('base64url');
 const STATE_TTL = 10 * 60_000;
@@ -20,6 +22,16 @@ const DUMMY = { salt: '00'.repeat(16), hash: '00'.repeat(64) };
 export function verifyPassword(pw, rec) {
   const r = rec || DUMMY;
   const h = crypto.scryptSync(String(pw), Buffer.from(r.salt, 'hex'), 64);
+  return crypto.timingSafeEqual(h, Buffer.from(r.hash, 'hex')) && !!rec;
+}
+/** Same as above but on libuv's thread pool, so a burst of logins never blocks the game loop. */
+export async function hashPasswordAsync(pw) {
+  const salt = crypto.randomBytes(16);
+  return { alg: 'scrypt', salt: salt.toString('hex'), hash: (await scryptAsync(String(pw), salt, 64)).toString('hex') };
+}
+export async function verifyPasswordAsync(pw, rec) {
+  const r = rec || DUMMY;
+  const h = await scryptAsync(String(pw), Buffer.from(r.salt, 'hex'), 64);
   return crypto.timingSafeEqual(h, Buffer.from(r.hash, 'hex')) && !!rec;
 }
 export function passwordProblem(pw, name = '') {
