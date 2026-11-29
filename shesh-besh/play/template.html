@@ -477,6 +477,10 @@ svg.board .offglow { animation: ghostPulse 1.1s ease-in-out infinite; }
   body.on-table .T-lvl { width: 18px; height: 18px; font-size: .65rem; bottom: -3px; inset-inline-start: -4px; border-width: 1.5px; }
   body.on-table .T-pot { align-self: start; padding: 2px 14px 4px; } body.on-table .T-pot > b, body.on-table .T-pot { font-size: 1rem; } body.on-table .T-pot small { font-size: .7rem; }
 }
+svg.board .pt-hit { touch-action: none; }
+svg.board .pt-hit.drop-ok { fill: rgba(255,215,122,.16) !important; }
+svg.board .pt-hit.drop-hot { fill: rgba(79,224,154,.32) !important; }
+svg.board .drag-ghost { filter: drop-shadow(0 10px 8px rgba(0,0,0,.5)); }
 .autherr { color: #ff8f8f; font-size: .85rem; min-height: 1.1em; margin: 0; }
 #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 65; }
 .fx-flash.soft { opacity: .25; animation-duration: 1.2s; }
@@ -1239,6 +1243,7 @@ function viewMe() {
       row(LI('shield'), 'משחק אחראי', 'מגבלות והחרגה עצמית', () => toast('מגבלות והחרגה עצמית זמינות בגרסת השרת')),
       row(LI('zap'), 'רעידות ועצירות פגיעה', P.fxShake === false ? 'כבוי' : 'פועל', () => { P.fxShake = P.fxShake === false; save(); render(); }),
       row(LI('zap'), 'הבהובים', P.fxFlash === false ? 'מופחת' : 'רגיל', () => { P.fxFlash = P.fxFlash === false; save(); render(); }),
+      row(LI('zap'), 'לחיצה על כלי', P.tapMove === false ? 'בוחרת, ואז לוחצים על היעד' : 'מזיזה לפי הקובייה הגבוהה · גרירה לכל יעד', () => { P.tapMove = P.tapMove === false; save(); render(); }),
       row(LI('zap'), 'מהלך כפוי אוטומטי', P.autoForced === false ? 'כבוי' : 'פועל · כשיש רק אפשרות אחת', () => { P.autoForced = P.autoForced === false; save(); render(); }),
       row(LI(audio.on ? 'volume-2' : 'volume-x'), 'צלילים', audio.on ? `אפקטים ${Math.round(volOf('volSfx') * 100)}% · ממשק ${Math.round(volOf('volUi') * 100)}%` : 'כבוי', showSoundDialog),
       null),
@@ -1571,9 +1576,8 @@ function reachable(s, c, rem, finals, full, used) {
     for (const from of sourcesOf(s, c)) { const to = singleTarget(s, c, from, rem[i]); if (to === null) continue; const r2 = rem.slice(); r2.splice(i, 1); if (reachable(applyMove(s, c, { from, to }), c, r2, finals, full, used + 1)) return true; } }
   return false;
 }
-function nextMoves(g, b) {
-  if (g.phase !== 'move' || actor(g, b) !== 'A') return [];
-  const c = g.turn; const p = getPartial(g, b); const full = g.legal[0].moves.length;
+function nextMovesFrom(g, p) {
+  const c = g.turn; const full = g.legal[0].moves.length;
   if (p.moves.length >= full) return [];
   const finals = new Set(g.legal.map((l) => stateKey(l.state))); const out = []; const tried = new Set();
   for (let i = 0; i < p.remaining.length; i++) { const die = p.remaining[i]; if (tried.has(die)) continue; tried.add(die);
@@ -1581,6 +1585,69 @@ function nextMoves(g, b) {
       if (reachable(applyMove(p.state, c, { from, to }), c, r2, finals, full, p.moves.length + 1)) out.push({ from, to, die, dieIndex: i }); } }
   return out;
 }
+function nextMoves(g, b) {
+  if (g.phase !== 'move' || actor(g, b) !== 'A') return [];
+  return nextMovesFrom(g, getPartial(g, b));
+}
+/** Every place one checker can reach from `from` this turn, alone or across several dice (6+4 → 10 pips).
+ *  Each end maps to the step list that gets there; paths that do not hit on the way are preferred. */
+function reachableEnds(g, b, from) {
+  const ends = new Map(); const c = g.turn;
+  const walk = (p, at, path, hitOnWay) => {
+    for (const m of nextMovesFrom(g, p).filter((x) => x.from === at)) {
+      const st2 = applyMove(p.state, c, { from: m.from, to: m.to }); const hit = st2.bar[other(c)] > p.state.bar[other(c)];
+      const step = [...path, m]; const prev = ends.get(m.to);
+      const score = step.length * 10 + (hitOnWay ? 5 : 0);
+      if (!prev || score < prev.score) ends.set(m.to, { path: step, score });
+      if (m.to !== OFF) { const r2 = p.remaining.slice(); r2.splice(m.dieIndex, 1); walk({ state: st2, remaining: r2, moves: [...p.moves, m] }, m.to, step, hitOnWay || hit); } // passing through a blot hits it
+    }
+  };
+  const p0 = getPartial(g, b); walk({ state: p0.state, remaining: p0.remaining.slice(), moves: p0.moves.slice() }, from, [], false);
+  return ends;
+}
+/** Tap = move that checker by the higher die (or the lower one if the higher cannot be used). */
+function tapMove(g, b, idx) {
+  if (P.tapMove === false) return onPoint(g, b, idx);
+  const ms = nextMoves(g, b).filter((m) => m.from === idx);
+  if (!ms.length) { if (G.selected) onPoint(g, b, idx); return; }
+  ms.sort((x, y) => y.die - x.die); G.selected = null; playMove(g, b, ms[0]);
+}
+
+// ---------- drag a checker: any reachable point, including two dice at once ----------
+let DRAG = null;
+function dragStart(e, g, b, idx) {
+  if (e.button > 0 || g.phase !== 'move' || actor(g, b) !== 'A') return;
+  DRAG = { g, b, from: idx, x0: e.clientX, y0: e.clientY, on: false, id: e.pointerId, svg: e.currentTarget.ownerSVGElement };
+  try { DRAG.svg.setPointerCapture(e.pointerId); } catch { /* ok */ }
+  DRAG.svg.addEventListener('pointermove', dragMove); DRAG.svg.addEventListener('pointerup', dragEnd); DRAG.svg.addEventListener('pointercancel', dragCancel);
+}
+function boardPoint(svg, x, y) { const grp = svg.querySelector('g.bd') || svg; const m = grp.getScreenCTM(); return m ? new DOMPoint(x, y).matrixTransform(m.inverse()) : { x: 0, y: 0 }; }
+function dragMove(e) {
+  const d = DRAG; if (!d || e.pointerId !== d.id) return;
+  if (!d.on) {
+    if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 8) return;
+    d.ends = reachableEnds(d.g, d.b, d.from); if (!d.ends.size) return dragCancel();
+    d.on = true; sfx.pick();
+    const grp = d.svg.querySelector('g.bd') || d.svg; const me = colorOf('A', d.b);
+    const src = (ANIM.prev.get(d.b)?.get(d.from) || []).filter((o) => o.c === me).at(-1); if (src) { src.el.style.opacity = '.25'; d.src = src.el; }
+    for (const to of d.ends.keys()) { const t = grp.querySelector(`.pt-hit[data-idx="${to}"]`); if (t) t.classList.add('drop-ok'); }
+    d.ghost = checker(grp, 0, 0, me, true); d.ghost.classList.add('drag-ghost'); d.ghost.style.pointerEvents = 'none';
+  }
+  const p = boardPoint(d.svg, e.clientX, e.clientY); d.ghost.setAttribute('transform', `translate(${p.x} ${p.y - 6}) scale(1.12)`);
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.pt-hit'); d.svg.querySelectorAll('.drop-hot').forEach((x) => x.classList.remove('drop-hot'));
+  if (over && d.ends.has(Number(over.dataset.idx))) over.classList.add('drop-hot');
+}
+function dragEnd(e) {
+  const d = DRAG; if (!d || e.pointerId !== d.id) return; dragCleanup();
+  if (!d.on) return tapMove(d.g, d.b, d.from); // a tap, not a drag
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.pt-hit'); const to = over ? Number(over.dataset.idx) : null;
+  const hit = to !== null && d.ends.get(to);
+  if (!hit) { renderTable(); return; } // dropped somewhere illegal: the checker goes back
+  ANIM.noFlyUntil = performance.now() + 150; // the player already carried it there
+  for (const m of hit.path) { const g2 = G.M.boards()[d.b]; const live = nextMoves(g2, d.b).find((x) => x.from === m.from && x.to === m.to && x.die === m.die) || nextMoves(g2, d.b).find((x) => x.from === m.from && x.to === m.to); if (!live) break; playMove(g2, d.b, live); }
+}
+function dragCancel() { const d = DRAG; dragCleanup(); if (d?.on) renderTable(); }
+function dragCleanup() { const d = DRAG; DRAG = null; if (!d) return; d.svg.removeEventListener('pointermove', dragMove); d.svg.removeEventListener('pointerup', dragEnd); d.svg.removeEventListener('pointercancel', dragCancel); try { d.svg.releasePointerCapture(d.id); } catch { /* ok */ } d.ghost?.remove(); if (d.src) d.src.style.opacity = ''; }
 function playMove(g, b, mv, auto = false) {
   const p = getPartial(g, b); const before = p.state;
   p.state = applyMove(p.state, g.turn, mv); p.moves.push({ from: mv.from, to: mv.to }); p.remaining.splice(mv.dieIndex, 1);
@@ -1705,8 +1772,10 @@ function drawBoard(g, b, mini = false) {
     if (!mini) {
       svg.append(label({ x: x + COLW / 2, y: top ? 15 : BH - 6, 'text-anchor': 'middle', 'font-size': 11, 'font-weight': 700, fill: 'rgba(255,240,210,.55)' }, i + 1));
       const hit = S('rect', { x, y: top ? PAD : BH / 2, width: COLW, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', tabindex: srcs.has(i) || dests.has(i) ? 0 : -1, role: 'button', 'aria-label': `נקודה ${i + 1}: ${nMe ? `${nMe} שלך` : nOp ? `${nOp} של היריב` : 'ריקה'}${srcs.has(i) ? ' · אפשר להזיז' : ''}${dests.has(i) ? ' · יעד' : ''}` });
-      hit.addEventListener('click', () => onPoint(g, b, i));
-      hit.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPoint(g, b, i); } });
+      hit.dataset.idx = i;
+      hit.addEventListener('pointerdown', (e) => (srcs.has(i) ? dragStart(e, g, b, i) : null));
+      hit.addEventListener('click', () => { if (!srcs.has(i)) onPoint(g, b, i); });
+      hit.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapMove(g, b, i); } });
       svg.append(hit);
     }
   }
@@ -1736,8 +1805,11 @@ function drawBoard(g, b, mini = false) {
     }
   }
   if (!mini) for (const [idx, x, w] of [[BAR, PAD + COLW * 6, BARW], [OFF, ox, tw]]) {
-    const r = S('rect', { x, y: BH / 2, width: w, height: BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', role: 'button', tabindex: (idx === BAR ? srcs.has(BAR) : dests.has(OFF)) ? 0 : -1, 'aria-label': idx === BAR ? 'בר' : 'הוצאה' });
-    r.addEventListener('click', () => onPoint(g, b, idx)); svg.append(r);
+    const r = S('rect', { x, y: idx === OFF ? PAD : BH / 2, width: w, height: idx === OFF ? BH - 2 * PAD : BH / 2 - PAD, fill: 'transparent', class: 'pt-hit', role: 'button', tabindex: (idx === BAR ? srcs.has(BAR) : dests.has(OFF)) ? 0 : -1, 'aria-label': idx === BAR ? 'בר' : 'הוצאה' });
+    r.dataset.idx = idx;
+    if (idx === BAR) { r.addEventListener('pointerdown', (e) => (srcs.has(BAR) ? dragStart(e, g, b, BAR) : null)); r.addEventListener('click', () => { if (!srcs.has(BAR)) onPoint(g, b, BAR); }); }
+    else r.addEventListener('click', () => onPoint(g, b, OFF));
+    svg.append(r);
   }
   if (!mini) requestAnimationFrame(() => animateDiff(b, places, outer));
   const lastLog = g.log?.[g.log.length - 1];
@@ -1782,9 +1854,9 @@ function animateDiff(b, places, svg) {
   const hitKeys = new Set(hits.map((m) => m.src.key));
   let t = now;
   for (const m of moves) {
-    const dx = m.src.x - m.gn.x; const dy = m.src.y - m.gn.y; const dur = reduced ? 0 : Math.min(560, 300 + Math.hypot(dx, dy) * .32);
+    const dx = m.src.x - m.gn.x; const dy = m.src.y - m.gn.y; const dur = reduced || performance.now() < (ANIM.noFlyUntil || 0) ? 0 : Math.min(560, 300 + Math.hypot(dx, dy) * .32);
     m.end = t + dur; const f = { b, key: m.gn.key, c: m.gn.c, ord: m.gn.ord, dx, dy, dur, start: t };
-    if (!reduced) { ANIM.fly.push(f); flyEl(m.gn.el, f, now); }
+    if (dur) { ANIM.fly.push(f); flyEl(m.gn.el, f, now); }
     const { x, y, key, ord } = m.gn;
     setTimeout(() => { if (hitKeys.has(key)) JUICE.hit(x, y); else if (key === 'off') JUICE.off(x, y, ord); else JUICE.land(x, y, ord); }, m.end - now);
     t += dur * .7;
@@ -1959,7 +2031,7 @@ function viewTable() {
         g.cubeEnabled ? h('div', { class: 'T-cube num', title: 'קוביית הכפלה' }, g.cube.value === 1 ? 64 : g.cube.value) : null,
         ob != null ? h('button', { class: 'T-mini' + (actor(bs[ob], ob) === 'A' ? ' hot' : ''), onclick: () => { G.view = ob; G.selected = null; render(); }, 'aria-label': `עבור ללוח ${ob + 1}` }, drawBoard(bs[ob], ob, true), h('span', {}, `לוח ${ob + 1}${actor(bs[ob], ob) === 'A' ? ' · תורך!' : ''}`)) : null),
       h('div', { class: 'T-board' }, drawBoard(g, b),
-        tutorial ? h('div', { class: 'T-tut' }, h('b', {}, 'תורך'), h('span', {}, 'לחץ על כלי זוהר כדי להתחיל, ואז על היעד שלו'), h('button', { onclick: () => { P.skipTut = true; save(); render(); } }, 'דלג על ההדרכה')) : null,
+        tutorial ? h('div', { class: 'T-tut' }, h('b', {}, 'תורך'), h('span', {}, P.tapMove === false ? 'לחץ על כלי זוהר כדי להתחיל, ואז על היעד שלו' : 'לחיצה על כלי זוהר מזיזה אותו לפי הקובייה הגבוהה. לכל יעד אחר, או לשתי הקוביות יחד, גרור אותו'), h('button', { onclick: () => { P.skipTut = true; save(); render(); } }, 'דלג על ההדרכה')) : null,
         (mine && g.phase === 'doubled') ? h('div', { class: 'T-acts' },
           mine && g.phase === 'doubled' ? [h('b', { class: 'T-q' }, `היריב מכפיל ל-${g.cube.value * 2}`), h('button', { class: 'btn', onclick: act(() => g.take(me)) }, 'קבל'), h('button', { class: 'btn red', onclick: act(() => g.drop(me)) }, 'ותר')] : null,
           null) : null,
